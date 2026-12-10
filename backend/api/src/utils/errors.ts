@@ -25,8 +25,8 @@ export function validationError(fields: unknown): AppError {
   return new AppError('VALIDATION_ERROR', 'Validation failed', 400, { fields });
 }
 
-export function unauthenticated(): AppError {
-  return new AppError('UNAUTHENTICATED', 'Authentication required', 401);
+export function unauthenticated(msg?: string): AppError {
+  return new AppError('UNAUTHENTICATED', msg ?? 'Authentication required', 401);
 }
 
 export function tokenExpired(): AppError {
@@ -51,6 +51,22 @@ export function notFound(msg?: string): AppError {
 
 export function conflict(msg?: string): AppError {
   return new AppError('CONFLICT', msg ?? 'Resource already exists', 409);
+}
+
+export function resourceInCirculation(
+  circulatedCount: number,
+  breakdown: Record<string, number>,
+): AppError {
+  return new AppError(
+    'RESOURCE_IN_CIRCULATION',
+    `${circulatedCount} digital twin(s) are already in retail or consumer custody. Retry with ?force=true to cascade delete anyway.`,
+    409,
+    {
+      circulated_count: circulatedCount,
+      breakdown,
+      force_required: true,
+    },
+  );
 }
 
 export function invalidStateTransition(currentStatus: string, allowedFrom: string[]): AppError {

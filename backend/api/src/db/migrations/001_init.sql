@@ -113,7 +113,12 @@ CREATE INDEX events_twin_idx ON lifecycle_events(twin_id, id);
 CREATE INDEX events_type_idx ON lifecycle_events(event_type, created_at DESC);
 
 CREATE OR REPLACE FUNCTION forbid_event_mutation() RETURNS trigger AS $$
-BEGIN RAISE EXCEPTION 'lifecycle_events is append-only'; END; $$ LANGUAGE plpgsql;
+BEGIN
+  IF TG_OP = 'DELETE' AND current_setting('veritwin.allow_cascade_purge', true) = 'on' THEN
+    RETURN OLD;
+  END IF;
+  RAISE EXCEPTION 'lifecycle_events is append-only';
+END; $$ LANGUAGE plpgsql;
 CREATE TRIGGER lifecycle_events_no_update BEFORE UPDATE ON lifecycle_events
   FOR EACH ROW EXECUTE FUNCTION forbid_event_mutation();
 CREATE TRIGGER lifecycle_events_no_delete BEFORE DELETE ON lifecycle_events

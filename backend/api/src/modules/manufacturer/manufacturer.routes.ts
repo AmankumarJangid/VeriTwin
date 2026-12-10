@@ -28,6 +28,7 @@ router.patch(
   validate(productsController.updateProductSchema),
   productsController.updateProduct,
 );
+router.delete('/products/:productId', productsController.deleteProduct);
 
 // ─── Batches ─────────────────────────────────────────────────────────────────
 router.post(
@@ -36,6 +37,7 @@ router.post(
   batchesController.createBatch,
 );
 router.get('/batches', batchesController.listBatches);
+router.delete('/batches/:batchId', batchesController.deleteBatch);
 
 // ─── Retailers list for Dispatch dropdown ─────────────────────────────────────
 router.get('/retailers', analyticsController.listRetailers);
@@ -44,6 +46,7 @@ router.get('/retailers', analyticsController.listRetailers);
 router.post('/twins', upload.single('logo'), twinsController.createTwins);
 router.get('/twins', twinsController.listTwins);
 router.get('/twins/:twinId', twinsController.getTwinById);
+router.delete('/twins/:twinId', twinsController.deleteTwin);
 
 // ─── Events (Single & Bulk) ──────────────────────────────────────────────────
 router.post(

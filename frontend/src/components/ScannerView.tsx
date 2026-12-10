@@ -1,563 +1,904 @@
-// Dual-mode scanner: Guided Logo Capture (DWT-DCT watermark) + Signed QR Code scanner
-// Spec reference: 02_FRONTEND.md §5
-import React, { useState, useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  Dimensions,
   ActivityIndicator,
-  Platform,
   Alert,
+  Dimensions,
+  Linking,
+  Modal,
+  Platform,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from 'react-native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import {
+  CameraView,
+  useCameraPermissions,
+  BarcodeScanningResult,
+  scanFromURLAsync,
+} from 'expo-camera';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
+import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../theme/colors';
-import { typography } from '../theme/typography';
-import { radii, spacing } from '../theme/spacing';
+import { Colors } from '@/theme/colors';
+import { Radii, Spacing } from '@/theme/spacing';
+import { Typography } from '@/theme/typography';
+import { Button } from './ui/Button';
+import { Card } from './ui/Card';
+import { Input } from './ui/Input';
+import { useScanStore } from '@/store/scanStore';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const GUIDE_SIZE = Math.round(SCREEN_WIDTH * 0.72);
+export type ScannerMode = 'LOGO' | 'QR';
 
-interface ScannerViewProps {
-  mode: 'LOGO' | 'QR';
-  onModeChange: (mode: 'LOGO' | 'QR') => void;
+export interface ScannerViewProps {
+  mode: ScannerMode;
+  onModeChange: (mode: ScannerMode) => void;
   onLogoCaptured: (uri: string) => void;
   onQrScanned: (payload: string) => void;
   busy?: boolean;
   hint?: string;
+  roleAccentColor?: string;
+  onClose?: () => void;
 }
 
-export const ScannerView: React.FC<ScannerViewProps> = ({
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const GUIDE_SIZE = Math.min(Math.round(SCREEN_WIDTH * 0.72), 320);
+
+export function ScannerView({
   mode,
   onModeChange,
   onLogoCaptured,
   onQrScanned,
   busy = false,
   hint,
-}) => {
+  roleAccentColor = Colors.roles.MANUFACTURER.primary,
+  onClose,
+}: ScannerViewProps) {
+  const cameraRef = useRef<CameraView>(null);
   const [permission, requestPermission] = useCameraPermissions();
-  const cameraRef = useRef<any>(null);
-  const [lastScanTime, setLastScanTime] = useState<number>(0);
-  const [isProcessing, setIsProcessing] = useState<boolean>(false);
+  const [torchActive, setTorchActive] = useState<boolean>(false);
+  const [qrLocked, setQrLocked] = useState<boolean>(false);
+  const [manualQrVisible, setManualQrVisible] = useState<boolean>(false);
+  const [manualQrPayload, setManualQrPayload] = useState<string>('');
+  const lastScannedTimeRef = useRef<number>(0);
 
-  // QR Debounce & Scan Handler
-  const handleBarcodeScanned = ({ data }: { data: string }) => {
-    if (mode !== 'QR' || busy || isProcessing) return;
+  const {
+    fallbackModalVisible,
+    fallbackMessage,
+    dismissFallbackModal,
+  } = useScanStore();
+
+  // Debounced QR Barcode Scanner callback
+  const handleBarcodeScanned = (result: BarcodeScanningResult) => {
+    if (mode !== 'QR' || busy || qrLocked) return;
 
     const now = Date.now();
-    if (now - lastScanTime < 2500) return; // 2.5s debounce
+    if (now - lastScannedTimeRef.current < 2000) {
+      return;
+    }
 
-    setLastScanTime(now);
-    onQrScanned(data);
-  };
-
-  // Logo Capture & Crop to Guide
-  const handleCaptureLogo = async () => {
-    if (busy || isProcessing) return;
+    lastScannedTimeRef.current = now;
+    setQrLocked(true);
 
     try {
-      setIsProcessing(true);
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    } catch {
+      // Haptics fallback on web/unsupported
+    }
 
-      if (cameraRef.current && Platform.OS !== 'web') {
-        const photo = await cameraRef.current.takePictureAsync({
-          quality: 1,
-          skipProcessing: false,
-        });
-        const imgWidth = photo.width || 1000;
-        const imgHeight = photo.height || 1000;
+    onQrScanned(result.data);
 
-        // Compute centered square crop for camera photos
-        const side = Math.min(imgWidth, imgHeight) * 0.72;
-        const originX = (imgWidth - side) / 2;
-        const originY = (imgHeight - side) / 2;
+    // Unlock after 2.5 seconds if still on scanner
+    setTimeout(() => {
+      setQrLocked(false);
+    }, 2500);
+  };
 
-        const manipulated = await ImageManipulator.manipulateAsync(
-          photo.uri,
-          [
-            {
-              crop: {
-                originX: Math.round(originX),
-                originY: Math.round(originY),
-                width: Math.round(side),
-                height: Math.round(side),
-              },
-            },
-            { resize: { width: 1024, height: 1024 } },
-          ],
-          { compress: 1.0, format: ImageManipulator.SaveFormat.PNG }
-        );
-        onLogoCaptured(manipulated.uri);
-      } else {
-        // Web / simulator: pick image directly (preserve full watermark without lossy crop)
-        const res = await ImagePicker.launchImageLibraryAsync({
-          mediaTypes: ImagePicker.MediaTypeOptions.Images,
-          allowsEditing: false,
-          quality: 1,
-        });
-        if (!res.canceled && res.assets && res.assets[0]) {
-          onLogoCaptured(res.assets[0].uri);
-        }
+  // Capture Shutter for Logo Watermark Mode
+  const handleCaptureLogo = async () => {
+    if (busy || !cameraRef.current) return;
+
+    try {
+      try {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+      } catch {
+        // Haptics fallback
       }
-    } catch (err: any) {
-      Alert.alert('Capture Error', err.message || 'Failed to capture or crop image.');
-    } finally {
-      setIsProcessing(false);
+
+      const photo = await cameraRef.current.takePictureAsync({
+        quality: 1,
+        skipProcessing: false,
+      });
+
+      if (!photo || !photo.uri) return;
+
+      // Center square crop computation
+      const photoWidth = photo.width;
+      const photoHeight = photo.height;
+      const minDim = Math.min(photoWidth, photoHeight);
+      const cropSide = Math.round(minDim * 0.72);
+      const originX = Math.round((photoWidth - cropSide) / 2);
+      const originY = Math.round((photoHeight - cropSide) / 2);
+
+      // Crop and resize to 1024px JPEG without overcompression (0.92)
+      const manipulated = await ImageManipulator.manipulateAsync(
+        photo.uri,
+        [
+          {
+            crop: {
+              originX,
+              originY,
+              width: cropSide,
+              height: cropSide,
+            },
+          },
+          {
+            resize: { width: 1024 },
+          },
+        ],
+        {
+          compress: 0.92,
+          format: ImageManipulator.SaveFormat.JPEG,
+        }
+      );
+
+      onLogoCaptured(manipulated.uri);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to capture image. Please try again.';
+      if (Platform.OS === 'web') window.alert(msg);
+      else Alert.alert('Capture Error', msg);
     }
   };
 
-  // Pick from Gallery
-  const handlePickGallery = async () => {
+  // Gallery Picker (handles both Logo Watermark and Signed QR image decoding)
+  const handlePickFromGallery = async () => {
+    if (busy) return;
+
     try {
-      const res = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
         allowsEditing: false,
         quality: 1,
       });
 
-      if (!res.canceled && res.assets && res.assets[0]) {
-        onLogoCaptured(res.assets[0].uri);
+      if (result.canceled || !result.assets || !result.assets[0]) return;
+
+      const asset = result.assets[0];
+
+      if (mode === 'QR') {
+        const scanned = await scanFromURLAsync(asset.uri, ['qr']);
+        const firstQr = scanned.find((item) => Boolean(item.data));
+        if (!firstQr?.data) {
+          const msg =
+            'No QR code detected in the selected image. Ensure the full QR code and white border are visible, or paste the VT1 payload directly.';
+          if (Platform.OS === 'web') window.alert(msg);
+          else Alert.alert('QR Not Found', msg);
+          return;
+        }
+
+        try {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        } catch {
+          // Haptics fallback
+        }
+        onQrScanned(firstQr.data);
+        return;
       }
-    } catch (err: any) {
-      Alert.alert('Gallery Error', err.message || 'Could not pick image.');
+
+      // LOGO mode: preserve lossless PNG uploads (512..2048px) so DWT-DCT-SVD coefficients stay intact;
+      // only resize oversized images or normalize non-PNG/JPEG formats.
+      const isPng =
+        asset.mimeType === 'image/png' ||
+        asset.uri.startsWith('data:image/png') ||
+        /\.png(\?|$)/i.test(asset.uri);
+      const isJpeg =
+        asset.mimeType === 'image/jpeg' ||
+        asset.uri.startsWith('data:image/jpeg') ||
+        /\.jpe?g(\?|$)/i.test(asset.uri);
+      const withinBounds =
+        asset.width >= 512 &&
+        asset.height >= 512 &&
+        asset.width <= 2048 &&
+        asset.height <= 2048;
+
+      if ((isPng || isJpeg) && withinBounds) {
+        onLogoCaptured(asset.uri);
+        return;
+      }
+
+      const actions =
+        asset.width > 2048 || asset.height > 2048
+          ? [{ resize: { width: 1024 } }]
+          : [];
+
+      const manipulated = await ImageManipulator.manipulateAsync(
+        asset.uri,
+        actions,
+        {
+          compress: 1,
+          format: ImageManipulator.SaveFormat.PNG,
+        }
+      );
+
+      onLogoCaptured(manipulated.uri);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not process the selected image.';
+      if (Platform.OS === 'web') window.alert(msg);
+      else Alert.alert('Gallery Error', msg);
     }
   };
 
-  // Manual QR input fallback for web or devices without live camera scanning
-  const handleManualQrInput = () => {
-    if (Platform.OS === 'web') {
-      const input = window.prompt(
-        'Paste signed QR payload (e.g. VT1.<twin_id>.<sig> or VTX1.<token>):',
-        ''
-      );
-      if (input && input.trim()) {
-        onQrScanned(input.trim());
-      }
-    } else {
-      Alert.prompt(
-        'Enter QR Payload',
-        'Enter signed QR payload string:',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Verify',
-            onPress: (text) => {
-              if (text && text.trim()) onQrScanned(text.trim());
-            },
-          },
-        ]
-      );
+  const handleSubmitManualQr = () => {
+    const trimmed = manualQrPayload.trim();
+    if (!trimmed) {
+      const msg = 'Paste a valid VT1 signed QR payload.';
+      if (Platform.OS === 'web') window.alert(msg);
+      else Alert.alert('QR Required', msg);
+      return;
     }
+    setManualQrVisible(false);
+    setManualQrPayload('');
+    onQrScanned(trimmed);
   };
 
-  // Permission handling
+  // If camera permission not granted
   if (!permission) {
     return (
       <View style={styles.permissionContainer}>
-        <ActivityIndicator size="large" color={colors.ink} />
+        <ActivityIndicator size="large" color={roleAccentColor} />
+        <Text style={[Typography.caption, styles.permissionText]}>
+          Checking camera permissions...
+        </Text>
       </View>
     );
   }
 
-  if (!permission.granted && Platform.OS !== 'web') {
+  if (!permission.granted) {
     return (
       <View style={styles.permissionContainer}>
-        <Ionicons name="camera-outline" size={48} color={colors.inkMuted} />
-        <Text style={styles.permTitle}>Camera Permission Required</Text>
-        <Text style={styles.permDesc}>
-          VeriTwin needs camera access to inspect watermarked product logos and scan verification QR codes.
-        </Text>
-        <TouchableOpacity style={styles.permBtn} onPress={requestPermission}>
-          <Text style={styles.permBtnText}>Grant Permission</Text>
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.galleryFallbackBtn} onPress={handlePickGallery}>
-          <Text style={styles.galleryFallbackText}>Upload photo from gallery instead</Text>
-        </TouchableOpacity>
+        <Card style={styles.permissionCard} padding="lg">
+          <View style={[styles.permissionIconCircle, { backgroundColor: Colors.surface2 }]}>
+            <Ionicons name="camera-outline" size={36} color={roleAccentColor} />
+          </View>
+          <Text style={[Typography.cardTitle, styles.permissionTitle]}>Camera Access Needed</Text>
+          <Text style={[Typography.caption, styles.permissionDescription]}>
+            VeriTwin requires camera permissions to scan hidden cryptographic watermarks in brand
+            logos and verify signed HMAC-SHA256 QR codes.
+          </Text>
+
+          <Button
+            title={
+              permission.canAskAgain || Platform.OS === 'web'
+                ? 'Grant Camera Access'
+                : 'Open App Settings'
+            }
+            variant="primary"
+            size="md"
+            onPress={() => {
+              if (permission.canAskAgain || Platform.OS === 'web') {
+                requestPermission();
+              } else {
+                Linking.openSettings().catch(() => {
+                  Alert.alert('Settings Unavailable', 'Enable camera access from device settings.');
+                });
+              }
+            }}
+            icon={
+              <Ionicons
+                name={permission.canAskAgain || Platform.OS === 'web' ? 'camera' : 'settings-outline'}
+                size={16}
+                color="#ffffff"
+              />
+            }
+            style={{ backgroundColor: roleAccentColor }}
+          />
+
+          <View style={styles.permissionDivider} />
+
+          <Button
+            title="Pick Photo from Gallery Instead"
+            variant="secondary"
+            size="md"
+            onPress={handlePickFromGallery}
+            icon={<Ionicons name="images-outline" size={16} color={Colors.ink} />}
+          />
+        </Card>
       </View>
     );
   }
 
   return (
     <View style={styles.container}>
-      {/* Mode Switcher Tabs */}
-      <View style={styles.modeTabs}>
-        <TouchableOpacity
-          style={[styles.tab, mode === 'LOGO' && styles.tabActive]}
-          onPress={() => onModeChange('LOGO')}
-          disabled={busy || isProcessing}
-        >
-          <Ionicons
-            name="scan-outline"
-            size={16}
-            color={mode === 'LOGO' ? colors.onPrimary : colors.ink}
-          />
-          <Text style={[styles.tabText, mode === 'LOGO' && styles.tabTextActive]}>
-            Logo Mark (Primary)
-          </Text>
-        </TouchableOpacity>
+      {/* Native Camera View */}
+      <CameraView
+        ref={cameraRef}
+        style={StyleSheet.absoluteFill}
+        facing="back"
+        enableTorch={torchActive}
+        barcodeScannerSettings={
+          mode === 'QR'
+            ? {
+                barcodeTypes: ['qr'],
+              }
+            : undefined
+        }
+        onBarcodeScanned={mode === 'QR' ? handleBarcodeScanned : undefined}
+      />
 
-        <TouchableOpacity
-          style={[styles.tab, mode === 'QR' && styles.tabActive]}
-          onPress={() => onModeChange('QR')}
-          disabled={busy || isProcessing}
-        >
-          <Ionicons
-            name="qr-code-outline"
-            size={16}
-            color={mode === 'QR' ? colors.onPrimary : colors.ink}
-          />
-          <Text style={[styles.tabText, mode === 'QR' && styles.tabTextActive]}>
-            QR Code (Fallback)
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Live Camera View */}
-      <View style={styles.cameraWrapper}>
-        {Platform.OS === 'web' ? (
-          <View style={[StyleSheet.absoluteFillObject, styles.webCameraPlaceholder]}>
-            <Ionicons name="camera-outline" size={40} color={colors.inkTertiary} />
-            <Text style={styles.webCameraTitle}>Web Camera Preview</Text>
-            <Text style={styles.webCameraSub}>
-              On physical mobile phones, the live camera feed is active. On web, tap Capture or Pick from Gallery below.
-            </Text>
-          </View>
-        ) : (
-          <CameraView
-            ref={cameraRef}
-            style={StyleSheet.absoluteFillObject}
-            facing="back"
-            barcodeScannerSettings={{
-              barcodeTypes: ['qr'],
-            }}
-            onBarcodeScanned={mode === 'QR' ? handleBarcodeScanned : undefined}
-          />
-        )}
-
-        {/* Square Alignment Guide */}
-        <View style={styles.overlay}>
-          <View style={styles.guideSquare}>
-            {/* Corner Brackets */}
-            <View style={[styles.bracket, styles.bracketTL]} />
-            <View style={[styles.bracket, styles.bracketTR]} />
-            <View style={[styles.bracket, styles.bracketBL]} />
-            <View style={[styles.bracket, styles.bracketBR]} />
-
-            {mode === 'LOGO' ? (
-              <View style={styles.guideCenterContent}>
-                <Ionicons name="sparkles" size={24} color={colors.finOrange} />
-                <Text style={styles.guideText}>
-                  {hint || 'Align the product logo inside this frame'}
-                </Text>
-              </View>
+      {/* Dimmed Surrounding Mask */}
+      <View style={styles.maskContainer}>
+        {/* Top Mask */}
+        <View style={styles.maskTop}>
+          {/* Header Controls */}
+          <View style={styles.topControlBar}>
+            {onClose ? (
+              <TouchableOpacity onPress={onClose} style={styles.circleBtn}>
+                <Ionicons name="close" size={22} color="#ffffff" />
+              </TouchableOpacity>
             ) : (
-              <View style={styles.guideCenterContent}>
-                <Ionicons name="scan" size={24} color="#65b5ff" />
-                <Text style={styles.guideText}>Point camera at VeriTwin QR code</Text>
-              </View>
+              <View style={{ width: 40 }} />
             )}
+
+            {/* Mode Switcher Pill */}
+            <View style={styles.modePillContainer}>
+              <TouchableOpacity
+                onPress={() => onModeChange('LOGO')}
+                style={[styles.modePillBtn, mode === 'LOGO' && styles.modePillBtnActive]}
+              >
+                <Ionicons
+                  name="shield-checkmark"
+                  size={14}
+                  color={mode === 'LOGO' ? Colors.ink : '#ffffff'}
+                />
+                <Text
+                  style={[
+                    styles.modePillText,
+                    mode === 'LOGO' && styles.modePillTextActive,
+                  ]}
+                >
+                  Logo Mark
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => onModeChange('QR')}
+                style={[styles.modePillBtn, mode === 'QR' && styles.modePillBtnActive]}
+              >
+                <Ionicons
+                  name="qr-code"
+                  size={14}
+                  color={mode === 'QR' ? Colors.ink : '#ffffff'}
+                />
+                <Text
+                  style={[
+                    styles.modePillText,
+                    mode === 'QR' && styles.modePillTextActive,
+                  ]}
+                >
+                  Signed QR
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Torch Toggle Button */}
+            <TouchableOpacity
+              onPress={() => setTorchActive(!torchActive)}
+              style={[styles.circleBtn, torchActive && styles.circleBtnActive]}
+            >
+              <Ionicons
+                name={torchActive ? 'flash' : 'flash-outline'}
+                size={20}
+                color={torchActive ? Colors.finOrange : '#ffffff'}
+              />
+            </TouchableOpacity>
           </View>
         </View>
 
-        {/* Analyzing / Busy Indicator */}
-        {(busy || isProcessing) && (
-          <View style={styles.busyOverlay}>
-            <ActivityIndicator size="large" color={colors.finOrange} />
-            <Text style={styles.busyText}>
-              {mode === 'LOGO'
-                ? 'Extracting DWT-DCT watermark & matching twin…'
-                : 'Verifying cryptographic QR signature…'}
+        {/* Center Row containing Guide */}
+        <View style={styles.maskCenterRow}>
+          <View style={styles.maskSide} />
+
+          {/* Square Viewfinder Box */}
+          <View style={[styles.viewfinderSquare, { width: GUIDE_SIZE, height: GUIDE_SIZE }]}>
+            {/* Corner Brackets */}
+            <View style={[styles.bracket, styles.bracketTL, { borderColor: roleAccentColor }]} />
+            <View style={[styles.bracket, styles.bracketTR, { borderColor: roleAccentColor }]} />
+            <View style={[styles.bracket, styles.bracketBL, { borderColor: roleAccentColor }]} />
+            <View style={[styles.bracket, styles.bracketBR, { borderColor: roleAccentColor }]} />
+
+            {/* Mode Visual Indicator Icon */}
+            <View style={styles.guideCenterTarget}>
+              <Ionicons
+                name={mode === 'LOGO' ? 'scan-outline' : 'qr-code-outline'}
+                size={32}
+                color="rgba(255,255,255,0.45)"
+              />
+            </View>
+          </View>
+
+          <View style={styles.maskSide} />
+        </View>
+
+        {/* Bottom Mask */}
+        <View style={styles.maskBottom}>
+          {/* Instruction Text */}
+          <View style={styles.hintContainer}>
+            <Text style={styles.guideText}>
+              {hint ||
+                (mode === 'LOGO'
+                  ? 'Center the brand logo inside the square'
+                  : 'Align the signed fallback QR code inside the frame')}
+            </Text>
+            {mode === 'LOGO' && (
+              <Text style={styles.subGuideText}>
+                Invisible 32-bit watermark will be extracted and verified
+              </Text>
+            )}
+          </View>
+
+          {/* Bottom Action Bar */}
+          <View style={styles.bottomBar}>
+            {/* Gallery Upload Button */}
+            <TouchableOpacity
+              onPress={handlePickFromGallery}
+              style={styles.galleryBtn}
+              activeOpacity={0.7}
+            >
+              <Ionicons name="images-outline" size={22} color="#ffffff" />
+              <Text style={styles.galleryBtnText}>Gallery</Text>
+            </TouchableOpacity>
+
+            {/* Center Shutter (LOGO) or Paste QR Trigger (QR) */}
+            {mode === 'LOGO' ? (
+              <TouchableOpacity
+                onPress={handleCaptureLogo}
+                disabled={busy}
+                activeOpacity={0.7}
+                style={[styles.shutterOuterRing, { borderColor: roleAccentColor }]}
+              >
+                <View style={[styles.shutterInner, { backgroundColor: roleAccentColor }]} />
+              </TouchableOpacity>
+            ) : (
+              <TouchableOpacity
+                onPress={() => setManualQrVisible(true)}
+                disabled={busy}
+                activeOpacity={0.8}
+                style={styles.qrScanningNotice}
+              >
+                <Ionicons name="keypad-outline" size={18} color={Colors.finOrange} />
+                <Text style={styles.qrNoticeText}>Scanning QR · Paste Payload</Text>
+              </TouchableOpacity>
+            )}
+
+            {/* Mode Switch Quick Button */}
+            <TouchableOpacity
+              onPress={() => onModeChange(mode === 'LOGO' ? 'QR' : 'LOGO')}
+              style={styles.switchModeActionBtn}
+              activeOpacity={0.7}
+            >
+              <Ionicons
+                name={mode === 'LOGO' ? 'qr-code-outline' : 'shield-outline'}
+                size={22}
+                color="#ffffff"
+              />
+              <Text style={styles.galleryBtnText}>
+                {mode === 'LOGO' ? 'Use QR' : 'Use Logo'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+
+      {/* Busy Analyzing Overlay */}
+      {busy && (
+        <View style={styles.busyOverlay}>
+          <View style={styles.busyCard}>
+            <ActivityIndicator size="large" color={roleAccentColor} />
+            <Text style={[Typography.cardTitle, styles.busyTitle]}>
+              {mode === 'LOGO' ? 'Decoding Watermark...' : 'Validating Signature...'}
+            </Text>
+            <Text style={[Typography.caption, styles.busySubtitle]}>
+              Cross-verifying cryptographic hash chain with VeriTwin Node
             </Text>
           </View>
-        )}
-      </View>
+        </View>
+      )}
 
-      {/* Bottom Camera Action Bar */}
-      <View style={styles.actionBar}>
-        <TouchableOpacity
-          style={styles.galleryBtn}
-          onPress={handlePickGallery}
-          disabled={busy || isProcessing}
-        >
-          <Ionicons name="images-outline" size={22} color={colors.ink} />
-          <Text style={styles.actionBtnLabel}>Gallery</Text>
-        </TouchableOpacity>
+      {/* ───────────────────────────────────────────────────────────── */}
+      {/* 422 Low Confidence Fallback Bottom Sheet                     */}
+      {/* ───────────────────────────────────────────────────────────── */}
+      <Modal
+        visible={fallbackModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={dismissFallbackModal}
+      >
+        <View style={styles.fallbackModalOverlay}>
+          <View style={styles.fallbackSheet}>
+            <View style={styles.fallbackIconRow}>
+              <View style={styles.fallbackIconCircle}>
+                <Ionicons name="alert-circle" size={32} color={Colors.verdict.ALREADY_CLAIMED} />
+              </View>
+              <TouchableOpacity onPress={dismissFallbackModal} style={styles.sheetCloseBtn}>
+                <Ionicons name="close" size={20} color={Colors.ink} />
+              </TouchableOpacity>
+            </View>
 
-        {mode === 'LOGO' ? (
-          <TouchableOpacity
-            style={[styles.captureBtn, (busy || isProcessing) && styles.captureBtnDisabled]}
-            onPress={handleCaptureLogo}
-            disabled={busy || isProcessing}
-          >
-            <View style={styles.captureInner} />
-          </TouchableOpacity>
-        ) : (
-          <TouchableOpacity
-            style={styles.qrManualBtn}
-            onPress={handleManualQrInput}
-            disabled={busy || isProcessing}
-          >
-            <Ionicons name="keypad-outline" size={18} color={colors.onPrimary} />
-            <Text style={styles.qrManualBtnText}>Paste / Enter QR</Text>
-          </TouchableOpacity>
-        )}
+            <Text style={[Typography.headline, styles.fallbackTitle]}>
+              {"Couldn't read the logo mark"}
+            </Text>
+            <Text style={[Typography.bodySm, styles.fallbackBody]}>
+              {fallbackMessage ||
+                "We couldn't read the hidden logo mark reliably. Try better lighting, steadying your hand, or scan the signed fallback QR code instead."}
+            </Text>
 
-        <TouchableOpacity
-          style={styles.galleryBtn}
-          onPress={() => onModeChange(mode === 'LOGO' ? 'QR' : 'LOGO')}
-          disabled={busy || isProcessing}
-        >
-          <Ionicons
-            name={mode === 'LOGO' ? 'qr-code' : 'image'}
-            size={22}
-            color={colors.ink}
-          />
-          <Text style={styles.actionBtnLabel}>
-            {mode === 'LOGO' ? 'Use QR' : 'Use Logo'}
-          </Text>
-        </TouchableOpacity>
-      </View>
+            <View style={styles.fallbackActionsCol}>
+              <Button
+                title="Retry Logo Scan"
+                variant="secondary"
+                size="md"
+                onPress={dismissFallbackModal}
+                icon={<Ionicons name="refresh" size={16} color={Colors.ink} />}
+              />
+              <Button
+                title="Switch to QR Scan"
+                variant="primary"
+                size="md"
+                onPress={() => {
+                  dismissFallbackModal();
+                  onModeChange('QR');
+                }}
+                icon={<Ionicons name="qr-code" size={16} color="#ffffff" />}
+                style={{ backgroundColor: Colors.finOrange }}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Manual QR Payload Modal (Web / Desktop / Testing fallback) */}
+      <Modal
+        visible={manualQrVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setManualQrVisible(false)}
+      >
+        <View style={styles.fallbackModalOverlay}>
+          <View style={styles.fallbackSheet}>
+            <View style={styles.fallbackIconRow}>
+              <Text style={[Typography.headline, styles.fallbackTitle]}>Enter Signed QR Payload</Text>
+              <TouchableOpacity
+                onPress={() => setManualQrVisible(false)}
+                style={styles.sheetCloseBtn}
+              >
+                <Ionicons name="close" size={20} color={Colors.ink} />
+              </TouchableOpacity>
+            </View>
+            <Text style={[Typography.bodySm, styles.fallbackBody]}>
+              Paste the signed QR payload (starts with VT1.) from a Digital Twin asset card if camera scanning is unavailable.
+            </Text>
+            <Input
+              label="SIGNED QR PAYLOAD"
+              placeholder="VT1...."
+              value={manualQrPayload}
+              onChangeText={setManualQrPayload}
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            <View style={styles.fallbackActionsCol}>
+              <Button
+                title="Verify QR Payload"
+                variant="primary"
+                size="md"
+                onPress={handleSubmitManualQr}
+                icon={<Ionicons name="qr-code" size={16} color="#ffffff" />}
+                style={{ backgroundColor: roleAccentColor }}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
-};
+}
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#000',
+    backgroundColor: '#000000',
   },
   permissionContainer: {
     flex: 1,
-    backgroundColor: colors.canvas,
+    backgroundColor: Colors.canvas,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: spacing.xl,
+    padding: Spacing.lg,
   },
-  permTitle: {
-    ...typography.cardTitle,
-    fontSize: 18,
-    marginTop: spacing.md,
-    marginBottom: spacing.xs,
+  permissionText: {
+    color: Colors.inkMuted,
+    marginTop: Spacing.sm,
+  },
+  permissionCard: {
+    maxWidth: 380,
+    width: '100%',
+    alignItems: 'center',
+    gap: Spacing.md,
+  },
+  permissionIconCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  permissionTitle: {
+    color: Colors.ink,
     textAlign: 'center',
   },
-  permDesc: {
-    ...typography.bodySm,
-    color: colors.inkMuted,
+  permissionDescription: {
+    color: Colors.inkMuted,
     textAlign: 'center',
-    lineHeight: 20,
-    marginBottom: spacing.lg,
+    lineHeight: 18,
   },
-  permBtn: {
-    backgroundColor: colors.ink,
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: radii.md,
-    marginBottom: spacing.md,
+  permissionDivider: {
+    height: 1,
+    backgroundColor: Colors.hairlineSoft,
+    width: '100%',
   },
-  permBtnText: {
-    ...typography.button,
-    color: colors.onPrimary,
+  // Mask Layer
+  maskContainer: {
+    ...StyleSheet.absoluteFill,
   },
-  galleryFallbackBtn: {
-    padding: 10,
+  maskTop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    justifyContent: 'flex-start',
+    paddingTop: Platform.OS === 'web' ? Spacing.md : Spacing.xl + 10,
   },
-  galleryFallbackText: {
-    ...typography.button,
-    fontSize: 13,
-    color: colors.finOrange,
-  },
-  modeTabs: {
+  topControlBar: {
     flexDirection: 'row',
-    backgroundColor: colors.surface1,
-    padding: 6,
-    marginHorizontal: spacing.md,
-    marginTop: spacing.xs,
-    borderRadius: radii.pill,
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.md,
+  },
+  circleBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    alignItems: 'center',
+    justifyContent: 'center',
     borderWidth: 1,
-    borderColor: colors.hairline,
-    zIndex: 10,
+    borderColor: 'rgba(255,255,255,0.2)',
   },
-  tab: {
-    flex: 1,
+  circleBtnActive: {
+    backgroundColor: 'rgba(255,255,255,0.9)',
+    borderColor: Colors.finOrange,
+  },
+  modePillContainer: {
+    flexDirection: 'row',
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    borderRadius: Radii.pill,
+    padding: 3,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.25)',
+    gap: 3,
+  },
+  modePillBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 8,
-    borderRadius: radii.pill,
-    gap: 6,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: Radii.pill,
+    gap: 4,
   },
-  tabActive: {
-    backgroundColor: colors.ink,
+  modePillBtnActive: {
+    backgroundColor: '#ffffff',
   },
-  tabText: {
-    ...typography.caption,
+  modePillText: {
+    color: '#ffffff',
+    fontSize: 12,
     fontWeight: '600',
-    color: colors.ink,
   },
-  tabTextActive: {
-    color: colors.onPrimary,
+  modePillTextActive: {
+    color: Colors.ink,
   },
-  cameraWrapper: {
+  maskCenterRow: {
+    flexDirection: 'row',
+  },
+  maskSide: {
     flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+  },
+  viewfinderSquare: {
     position: 'relative',
-    marginTop: spacing.xs,
-  },
-  webCameraPlaceholder: {
-    backgroundColor: '#1c1c1e',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.xl,
-  },
-  webCameraTitle: {
-    ...typography.cardTitle,
-    color: colors.surface1,
-    marginTop: spacing.sm,
-    textAlign: 'center',
-  },
-  webCameraSub: {
-    ...typography.caption,
-    color: colors.inkTertiary,
-    marginTop: 4,
-    textAlign: 'center',
-    lineHeight: 16,
-    maxWidth: 280,
-  },
-  overlay: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.3)',
-  },
-  guideSquare: {
-    width: GUIDE_SIZE,
-    height: GUIDE_SIZE,
-    position: 'relative',
-    alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: 'transparent',
+    overflow: 'hidden',
   },
   bracket: {
     position: 'absolute',
-    width: 24,
-    height: 24,
-    borderColor: colors.surface1,
+    width: 28,
+    height: 28,
+    borderWidth: 3.5,
   },
   bracketTL: {
     top: 0,
     left: 0,
-    borderTopWidth: 3,
-    borderLeftWidth: 3,
+    borderRightWidth: 0,
+    borderBottomWidth: 0,
+    borderTopLeftRadius: 6,
   },
   bracketTR: {
     top: 0,
     right: 0,
-    borderTopWidth: 3,
-    borderRightWidth: 3,
+    borderLeftWidth: 0,
+    borderBottomWidth: 0,
+    borderTopRightRadius: 6,
   },
   bracketBL: {
     bottom: 0,
     left: 0,
-    borderBottomWidth: 3,
-    borderLeftWidth: 3,
+    borderRightWidth: 0,
+    borderTopWidth: 0,
+    borderBottomLeftRadius: 6,
   },
   bracketBR: {
     bottom: 0,
     right: 0,
-    borderBottomWidth: 3,
-    borderRightWidth: 3,
+    borderLeftWidth: 0,
+    borderTopWidth: 0,
+    borderBottomRightRadius: 6,
   },
-  guideCenterContent: {
-    alignItems: 'center',
-    paddingHorizontal: spacing.md,
-  },
-  guideText: {
-    ...typography.caption,
-    color: colors.surface1,
-    textAlign: 'center',
-    marginTop: 8,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: radii.xs,
-  },
-  busyOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(0,0,0,0.7)',
+  guideCenterTarget: {
+    ...StyleSheet.absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: spacing.xl,
-    zIndex: 20,
   },
-  busyText: {
-    ...typography.bodySm,
-    color: colors.surface1,
+  maskBottom: {
+    flex: 1.3,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: Spacing.xl + 10,
+    paddingTop: Spacing.md,
+  },
+  hintContainer: {
+    alignItems: 'center',
+    paddingHorizontal: Spacing.lg,
+    gap: 4,
+  },
+  guideText: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '600',
     textAlign: 'center',
-    marginTop: spacing.md,
-    fontWeight: '500',
+    textShadowColor: 'rgba(0,0,0,0.8)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
   },
-  actionBar: {
-    height: 90,
-    backgroundColor: colors.surface1,
+  subGuideText: {
+    color: 'rgba(255,255,255,0.7)',
+    fontSize: 11,
+    textAlign: 'center',
+  },
+  bottomBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
-    paddingHorizontal: spacing.lg,
-    borderTopWidth: 1,
-    borderTopColor: colors.hairline,
+    width: '100%',
+    paddingHorizontal: Spacing.xl,
   },
   galleryBtn: {
     alignItems: 'center',
     justifyContent: 'center',
-    width: 60,
+    gap: 4,
+    width: 64,
   },
-  actionBtnLabel: {
-    ...typography.caption,
-    fontSize: 10,
-    color: colors.inkMuted,
-    marginTop: 3,
+  galleryBtnText: {
+    color: '#ffffff',
+    fontSize: 11,
+    fontWeight: '600',
   },
-  captureBtn: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
+  shutterOuterRing: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
     borderWidth: 4,
-    borderColor: colors.finOrange,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.surface1,
+    backgroundColor: 'rgba(255,255,255,0.15)',
   },
-  captureBtnDisabled: {
-    opacity: 0.4,
+  shutterInner: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
   },
-  captureInner: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: colors.finOrange,
-  },
-  qrAutoScanNote: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  qrAutoScanText: {
-    ...typography.caption,
-    color: colors.inkMuted,
-    fontStyle: 'italic',
-  },
-  qrManualBtn: {
+  qrScanningNotice: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.ink,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 10,
-    borderRadius: radii.full,
     gap: 6,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
   },
-  qrManualBtnText: {
-    ...typography.button,
-    color: colors.onPrimary,
+  qrNoticeText: {
+    color: '#ffffff',
     fontSize: 12,
+    fontWeight: '600',
+  },
+  switchModeActionBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    width: 64,
+  },
+  // Busy Overlay
+  busyOverlay: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0,0,0,0.75)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: Spacing.lg,
+    zIndex: 99,
+  },
+  busyCard: {
+    backgroundColor: Colors.surface,
+    padding: Spacing.xl,
+    borderRadius: Radii.xl,
+    alignItems: 'center',
+    gap: Spacing.sm,
+    maxWidth: 320,
+  },
+  busyTitle: {
+    color: Colors.ink,
+    textAlign: 'center',
+  },
+  busySubtitle: {
+    color: Colors.inkMuted,
+    textAlign: 'center',
+  },
+  // Fallback Bottom Sheet
+  fallbackModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'flex-end',
+  },
+  fallbackSheet: {
+    backgroundColor: Colors.surface,
+    borderTopLeftRadius: Radii.xl,
+    borderTopRightRadius: Radii.xl,
+    padding: Spacing.lg,
+    gap: Spacing.md,
+  },
+  fallbackIconRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  fallbackIconCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#fffbeb',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sheetCloseBtn: {
+    padding: 4,
+  },
+  fallbackTitle: {
+    color: Colors.ink,
+  },
+  fallbackBody: {
+    color: Colors.inkMuted,
+    lineHeight: 19,
+  },
+  fallbackActionsCol: {
+    gap: Spacing.xs,
+    marginTop: Spacing.xs,
   },
 });

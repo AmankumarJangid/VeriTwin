@@ -1,5 +1,4 @@
-// VeriTwin - Shared Contract TypeScript Definitions
-// 1:1 with 00_SHARED_CONTRACT.md
+// VeriTwin Shared Contract Types (mirrors 00_SHARED_CONTRACT.md 1:1)
 
 export type UserRole = 'MANUFACTURER' | 'RETAILER' | 'CONSUMER';
 
@@ -29,29 +28,8 @@ export type AllowedAction =
   | 'SELL'
   | 'INITIATE_TRANSFER';
 
-export type ErrorCode =
-  | 'VALIDATION_ERROR'
-  | 'CANNOT_CLAIM_OWN'
-  | 'UNAUTHENTICATED'
-  | 'TOKEN_EXPIRED'
-  | 'FORBIDDEN'
-  | 'NOT_ASSIGNED'
-  | 'NOT_OWNER'
-  | 'NOT_FOUND'
-  | 'TRANSFER_INVALID'
-  | 'CONFLICT'
-  | 'INVALID_STATE_TRANSITION'
-  | 'TRANSFER_ALREADY_USED'
-  | 'TRANSFER_EXPIRED'
-  | 'PAYLOAD_TOO_LARGE'
-  | 'UNSUPPORTED_MEDIA_TYPE'
-  | 'WATERMARK_LOW_CONFIDENCE'
-  | 'INVALID_QR_FORMAT'
-  | 'RATE_LIMITED'
-  | 'IMAGE_SERVICE_UNAVAILABLE'
-  | 'INTERNAL_ERROR';
-
 export interface User {
+  id?: string;
   user_id: string;
   full_name: string;
   email: string;
@@ -66,23 +44,101 @@ export interface AuthTokens {
   expires_in: number;
 }
 
+export interface LoginRequest {
+  email: string;
+  password: string;
+}
+
+export interface RegisterRequest {
+  full_name: string;
+  email: string;
+  password: string;
+  role?: UserRole;
+  organization_name?: string;
+  invite_code?: string;
+}
+
 export interface AuthResponseData {
   user: User;
   tokens: AuthTokens;
 }
 
+export interface ApiResponse<T> {
+  success: boolean;
+  data: T;
+  meta?: {
+    page?: number;
+    limit?: number;
+    total?: number;
+    total_pages?: number;
+  };
+}
+
+export interface ApiErrorResponse {
+  success: false;
+  error: {
+    code: string;
+    message: string;
+    details?: Record<string, unknown>;
+    request_id?: string;
+  };
+}
+
+export class ApiError extends Error {
+  code: string;
+  details?: Record<string, unknown>;
+  status?: number;
+  requestId?: string;
+
+  constructor(
+    code: string,
+    message: string,
+    details?: Record<string, unknown>,
+    status?: number,
+    requestId?: string
+  ) {
+    super(message);
+    this.name = 'ApiError';
+    this.code = code;
+    this.details = details;
+    this.status = status;
+    this.requestId = requestId;
+  }
+}
+
+// Product, Batch, Twin, and Event interfaces for future milestones
 export interface Product {
   product_id: string;
   sku: string;
   name: string;
   brand: string;
   category: ProductCategory;
-  mrp: number;
+  mrp: number | string;
   currency: string;
-  material: string;
-  specs: Record<string, any>;
-  description: string;
+  material: string | null;
+  specs: Record<string, unknown>;
+  description: string | null;
   created_at: string;
+}
+
+export interface CreateProductDto {
+  sku: string;
+  name: string;
+  brand: string;
+  category: ProductCategory;
+  mrp: number;
+  currency?: string;
+  material?: string;
+  specs?: Record<string, unknown>;
+  description?: string;
+}
+
+export interface UpdateProductDto {
+  name?: string;
+  mrp?: number;
+  material?: string;
+  specs?: Record<string, unknown>;
+  description?: string;
 }
 
 export interface Batch {
@@ -91,16 +147,39 @@ export interface Batch {
   product_id: string;
   planned_quantity: number;
   manufactured_on: string;
-  factory_location: string;
-  notes: string;
+  factory_location: string | null;
+  notes?: string | null;
   created_at: string;
+}
+
+export interface BatchWithCount extends Batch {
   twins_count?: number;
 }
 
-export interface TimelineActor {
-  user_id: string | null;
-  display: string;
-  role: UserRole;
+export interface CreateBatchDto {
+  product_id: string;
+  batch_no: string;
+  planned_quantity: number;
+  manufactured_on: string;
+  factory_location?: string;
+  notes?: string;
+}
+
+export interface ProductStats {
+  twins_total: number | string;
+  sold: number | string;
+  in_retail: number | string;
+}
+
+export interface ProductDetailData {
+  product: Product;
+  stats: ProductStats;
+}
+
+export interface RetailerListItem {
+  user_id: string;
+  organization_name: string;
+  email: string;
 }
 
 export interface TimelineEvent {
@@ -108,13 +187,15 @@ export interface TimelineEvent {
   event_type: LifecycleEventType;
   from_status: TwinStatus | null;
   to_status: TwinStatus;
-  actor: TimelineActor;
-  notes: string;
-  metadata?: Record<string, any>;
+  actor: {
+    user_id: string | null;
+    display: string;
+    role: UserRole;
+  };
+  notes?: string;
+  metadata?: Record<string, unknown>;
   created_at: string;
   event_hash: string;
-  twin_id?: string;
-  serial_number?: string;
 }
 
 export interface TwinView {
@@ -124,11 +205,11 @@ export interface TwinView {
   status: TwinStatus;
   product: Product;
   batch: Batch;
-  current_retailer?: {
+  current_retailer: {
     user_id: string;
     organization_name: string;
   } | null;
-  owner?: {
+  owner: {
     user_id: string;
     full_name: string;
   } | null;
@@ -138,8 +219,8 @@ export interface TwinView {
 
 export interface LimitedTwinView {
   serial_number: string;
-  status: TwinStatus;
-  claimed_at: string | null;
+  status: 'SOLD';
+  claimed_at: string;
   product: {
     name: string;
     brand: string;
@@ -158,7 +239,12 @@ export interface CreatedTwin {
   created_at: string;
 }
 
-export interface TwinListItem {
+export interface CreateTwinsResponseData {
+  count: number;
+  twins: CreatedTwin[];
+}
+
+export interface ManufacturerTwinListItem {
   twin_id: string;
   serial_number: string;
   status: TwinStatus;
@@ -172,13 +258,131 @@ export interface TwinListItem {
   created_at: string;
 }
 
-export interface RetailerListItem {
-  user_id: string;
-  organization_name: string;
-  email: string;
+export interface TwinDetailData {
+  twin: TwinView;
+  assets: {
+    watermarked_logo_url: string;
+    fallback_qr_url: string;
+    fallback_qr_payload: string;
+  };
 }
 
-export interface AnalyticsOverview {
+export interface AppendEventDto {
+  event_type: LifecycleEventType;
+  notes?: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface AppendEventResponseData {
+  event: TimelineEvent;
+  twin_status: TwinStatus;
+}
+
+export interface IntegrityCheckResult {
+  valid: boolean;
+  events_checked: number;
+  broken_at_event_id: string | null;
+}
+
+export interface BulkEventDto {
+  event_type: LifecycleEventType;
+  notes?: string;
+  retailer_id?: string;
+}
+
+export interface BulkEventResponseData {
+  updated: number;
+  skipped: {
+    twin_id: string;
+    reason: string;
+    current_status: TwinStatus;
+  }[];
+}
+
+export interface ScanResultData {
+  scan_id: string;
+  verdict: ScanVerdict;
+  verification_method: VerificationMethod;
+  confidence: number;
+  is_owner: boolean;
+  role_view: 'FULL' | 'LIMITED' | 'NONE';
+  allowed_actions: AllowedAction[];
+  twin: TwinView | LimitedTwinView | null;
+  reason?: string;
+  message: string;
+}
+
+export interface LowConfidenceDetails {
+  confidence: number;
+  threshold: number;
+  fallback_required: boolean;
+  suggested_action: 'SWITCH_TO_QR';
+  scan_id: string;
+}
+
+export interface VaultItem {
+  twin_id: string;
+  serial_number: string;
+  product: {
+    name: string;
+    brand: string;
+    mrp: number;
+  };
+  acquired_at: string;
+  acquired_via: 'FIRST_SALE' | 'RESOLD';
+  has_active_transfer: boolean;
+}
+
+export interface ConsumerVaultData {
+  items: VaultItem[];
+}
+
+export interface ConsumerVaultDetailData {
+  twin: TwinView;
+}
+
+export interface CreateTransferResponseData {
+  transfer_id: string;
+  twin_id: string;
+  qr_payload: string;
+  status: TransferStatus;
+  ttl_seconds: number;
+  expires_at: string;
+}
+
+export interface TransferStatusResponseData {
+  transfer_id: string;
+  status: TransferStatus;
+  expires_at: string;
+  claimed_at: string | null;
+}
+
+export interface CancelTransferResponseData {
+  transfer_id: string;
+  status: TransferStatus;
+}
+
+export interface ClaimTransferResponseData {
+  twin: TwinView;
+  transferred_at: string;
+  event: TimelineEvent;
+}
+
+export interface AnalyticsCloneAlert {
+  twin_id: string;
+  serial_number: string;
+  already_claimed_scans: number;
+  last_seen: string;
+}
+
+export interface AnalyticsScansPerDay {
+  date: string;
+  watermark: number;
+  qr: number;
+  fake: number;
+}
+
+export interface AnalyticsOverviewData {
   totals: {
     products: number;
     batches: number;
@@ -196,137 +400,41 @@ export interface AnalyticsOverview {
     FAKE: number;
     ALREADY_CLAIMED: number;
   };
-  clone_alerts: Array<{
-    twin_id: string;
-    serial_number: string;
-    already_claimed_scans: number;
-    last_seen: string;
-  }>;
-  scans_per_day: Array<{
-    date: string;
-    watermark: number;
-    qr: number;
-    fake: number;
-  }>;
+  clone_alerts: AnalyticsCloneAlert[];
+  scans_per_day: AnalyticsScansPerDay[];
 }
 
-export interface RetailerInventoryItem {
+export interface AuditEventItem extends TimelineEvent {
   twin_id: string;
   serial_number: string;
-  status: TwinStatus;
-  product: {
-    name: string;
-    sku: string;
-    mrp: number;
-  };
-  dispatched_at: string | null;
-  received_at: string | null;
 }
 
-export interface RetailerInventoryResponse {
-  twins: RetailerInventoryItem[];
-  counts: {
-    IN_TRANSIT: number;
-    IN_RETAIL: number;
-  };
+export interface AuditFeedResponseData {
+  events: AuditEventItem[];
 }
 
-export interface RetailerSaleItem {
+export interface DeleteProductResponseData {
+  deleted: boolean;
+  product_id: string;
+  sku: string;
+  deleted_batches: number;
+  deleted_twins: number;
+}
+
+export interface DeleteBatchResponseData {
+  deleted: boolean;
+  batch_id: string;
+  batch_no: string;
+  deleted_twins: number;
+}
+
+export interface DeleteTwinResponseData {
+  deleted: boolean;
   twin_id: string;
   serial_number: string;
-  product_name: string;
-  consumer_name: string;
-  sale_price: number;
-  invoice_no: string;
-  sold_at: string;
 }
 
-export interface ConsumerLookupResult {
-  user_id: string;
-  full_name: string;
-  email_masked: string;
-}
 
-export interface ConsumerVaultItem {
-  twin_id: string;
-  serial_number: string;
-  product: {
-    name: string;
-    brand: string;
-    mrp: number;
-  };
-  acquired_at: string;
-  acquired_via: 'FIRST_SALE' | 'RESOLD';
-  has_active_transfer: boolean;
-}
 
-export interface TransferInitiateResponse {
-  transfer_id: string;
-  twin_id: string;
-  qr_payload: string;
-  status: TransferStatus;
-  ttl_seconds: number;
-  expires_at: string;
-}
 
-export interface TransferPollResponse {
-  transfer_id: string;
-  status: TransferStatus;
-  expires_at: string;
-  claimed_at: string | null;
-}
 
-export interface TransferClaimResponse {
-  twin: TwinView;
-  transferred_at: string;
-  event: TimelineEvent;
-}
-
-export interface ScanResponseData {
-  scan_id: string;
-  verdict: ScanVerdict;
-  verification_method: VerificationMethod;
-  confidence: number;
-  is_owner: boolean;
-  role_view: 'FULL' | 'LIMITED' | 'NONE';
-  allowed_actions: AllowedAction[];
-  twin: TwinView | LimitedTwinView | null;
-  reason?: string;
-  message: string;
-}
-
-export interface PaginationMeta {
-  page: number;
-  limit: number;
-  total: number;
-  total_pages: number;
-}
-
-export interface ApiResponse<T> {
-  success: true;
-  data: T;
-  meta?: PaginationMeta;
-}
-
-export interface ApiErrorResponse {
-  success: false;
-  error: {
-    code: ErrorCode;
-    message: string;
-    details?: Record<string, any>;
-  };
-}
-
-export class ApiError extends Error {
-  code: ErrorCode;
-  status?: number;
-  details?: Record<string, any>;
-
-  constructor(message: string, code: ErrorCode, status?: number, details?: Record<string, any>) {
-    super(message);
-    this.name = 'ApiError';
-    this.code = code;
-    this.status = status;
-    this.details = details;
-  }
-}

@@ -1,82 +1,174 @@
-# VeriTwin Frontend — Build Checkpoint & Progress Log
+# VeriTwin Frontend — Build Checkpoint & Resume Guide
 
-> **Current Status:** All Milestones (F0 to F9) 100% Implemented & TypeScript Verified ✅
-> **Design Language:** Intercom Design Spec (`DESIGN-intercom.md`)
-> **Target Devices:** Mobile (Consumer, Retailer, Manufacturer)
-> **Backend Integration:** Connected to `../backend` (`http://localhost:4000/api` or LAN IP) with full offline mock mode (`EXPO_PUBLIC_USE_MOCKS=true`)
-
----
-
-## 1. Milestone Tracking
-
-| Milestone | Description | Status | Verification / Output |
-|---|---|:---:|---|
-| **F0** | Project Setup, Expo SDK 52, TypeScript, Router, Theme (`DESIGN-intercom`), `types/api.ts`, API Client, Mock Adapter, Dev Menu | ✅ COMPLETED | `npx tsc --noEmit` passes with 0 errors; Axios client + 34 mock handlers; Dev Menu modal |
-| **F1** | Auth Screens (`Login`, `Register`), SecureStore Token Storage, Refresh Interceptor, Role Guard & Routing, 3 Dashboard Shells | ✅ COMPLETED | 4 Demo quick-fill accounts, role-based auto-routing (`/(consumer)`, `/(retailer)`, `/(manufacturer)`), `RoleGuard` |
-| **F2** | Manufacturer Master Data: Products CRUD, Batches, Retailer Picker | ✅ COMPLETED | Product creation with dynamic specs, batch lot management, retailer dispatch picker |
-| **F3** | Manufacturer Twins Generation: Multi-unit watermark & QR creation, Asset preview/download/share, Twins list & details | ✅ COMPLETED | Stepper creation flow, DWT-DCT watermark logo generation, signed fallback QR codes, photo library saving |
-| **F4** | Hash-Chained Timeline, Event Append Sheets, Retailer Inventory (Incoming / In Store), Receive & Inspect | ✅ COMPLETED | Tamper-evident lifecycle timeline with block hashes, segmented control inventory, inspection modal (OK / DAMAGED / SUSPICIOUS) |
-| **F5** | Dual-Mode Scanner (`ScannerView`): Logo crop guide, signed QR fallback, low-confidence sheet, Verdict screen (`scan-result`) | ✅ COMPLETED | 72% screen alignment guide, 1024px crop, QR debounce, 422 fallback modal, verdict screen with `allowed_actions` |
-| **F6** | Retailer POS Sell Handover (Consumer lookup, invoice, handover) + Sales History; Consumer Owned Products Vault + Details | ✅ COMPLETED | Real-time email lookup, first-sale handover binding to buyer, sales ledger, consumer vault |
-| **F7** | P2P Ownership Handshake: Seller Transfer QR + Countdown ring + Polling; Buyer Scan & Claim | ✅ COMPLETED | 120s TTL countdown derived from `expires_at`, 2s poll for CLAIMED state, buyer QR scan & claim |
-| **F8** | Manufacturer Dashboard Analytics: KPIs, Status breakdown, Method split, Clone alerts, Audit log feed, Integrity verification | ✅ COMPLETED | Real-time analytics, time range toggle (7/30/90 days), clone alerts, cryptographic integrity verification |
-| **F9** | Polish: Starting page with Owned Products + prominent bottom scanner button, Intercom styling, Haptics, permissions, demo guide | ✅ COMPLETED | Consumer starting page matches exact requirements, Intercom aesthetic (canvas `#f5f1ec`, surface `#ffffff`, hairline `#d3cec6`, Fin Orange `#ff5600`), Metro & CommonJS bundle verified |
+> **Current Status:** Milestones F0–F11 Complete ✅ | Production Hardening, `RESOURCE_IN_CIRCULATION` Guard, `X-Request-Id` Tracing, Offline Vault Cache & Permanent E2E Suite Live!
+> **Design Language:** Intercom Design Spec ([DESIGN-intercom.md](file:///D:/mini_project/VeriTwin/frontend/DESIGN-intercom.md))
+> **API Contract:** Shared Contract ([00_SHARED_CONTRACT.md](file:///D:/mini_project/VeriTwin/frontend/00_SHARED_CONTRACT.md))
+> **Roadmap:** Frontend Work Spec ([02_FRONTEND.md](file:///D:/mini_project/VeriTwin/frontend/02_FRONTEND.md))
+> **Milestone Docs:** [F3](file:///D:/mini_project/VeriTwin/frontend/docs/MILESTONE_F3.md) · [F4](file:///D:/mini_project/VeriTwin/frontend/docs/MILESTONE_F4.md) · [F5](file:///D:/mini_project/VeriTwin/frontend/docs/MILESTONE_F5.md) · [F6](file:///D:/mini_project/VeriTwin/frontend/docs/MILESTONE_F6.md) · [F7](file:///D:/mini_project/VeriTwin/frontend/docs/MILESTONE_F7.md) · [F8](file:///D:/mini_project/VeriTwin/frontend/docs/MILESTONE_F8.md) · [F9](file:///D:/mini_project/VeriTwin/frontend/docs/MILESTONE_F9.md) · [F10](file:///D:/mini_project/VeriTwin/frontend/docs/MILESTONE_F10.md) · [F11](file:///D:/mini_project/VeriTwin/frontend/docs/MILESTONE_F11.md)
+> **Last Updated:** 2026-12-10
 
 ---
 
-## 2. Recent Fixes & Real Backend Verification
-- **End-to-End Real Backend Verification:** Successfully connected and verified against the live PostgreSQL backend (`http://localhost:4000/api`) passing all authentications and operations:
-  - `POST /api/auth/login`, `POST /api/auth/refresh`, `GET /api/auth/me` with JWT Bearer tokens.
-  - Manufacturer: `GET /manufacturer/products`, `GET /manufacturer/batches`, `GET /manufacturer/twins`, `GET /manufacturer/twins/:id/integrity` (hash-chain verified), `GET /manufacturer/analytics/overview`.
-  - Retailer: `GET /retailer/inventory`, `POST /retailer/twins/:id/events` (`RECEIVED_AT_RETAIL`), `GET /retailer/consumers/lookup` (returns masked email), `POST /retailer/twins/:id/sell` (First Sale POS handover).
-  - Consumer: `GET /consumer/vault`, `GET /consumer/vault/:twinId`, `POST /consumer/transfers` (120s TTL P2P handshake), `POST /consumer/transfers/claim` (buyer transfer claim).
-  - Scanner: `POST /api/products/scan-qr` (dual-mode signed QR fallback evaluation, returns `verdict: "GENUINE"` and `allowed_actions`).
-- **Live Demo Data Seeded:** Executed `npm run seed:twins` in the backend so prebuilt accounts have immediate realistic state (e.g. Riya & Arjun own luxury watches, Retailer has live inventory, Manufacturer has analytics & twins).
-- **Dev Menu Real Auth Switching:** Updated `DevMenu.tsx` so switching accounts automatically logs in with genuine credentials against the backend API, acquiring valid JWT access/refresh tokens.
-- **Expo Router Undefined Routes Resolved:** Added nested Stack `_layout.tsx` navigators to sub-directories (`products/`, `batches/`, `twins/`, `vault/`, `transfer/`) so deep links and tabs resolve without undefined route errors.
-- **Manufacturer Save & Authorization Hardening:**
-  - `downloadAndSaveAsset` in `src/utils/files.ts` now uses `apiClient` instead of unmanaged raw `fetch`. `apiClient` automatically injects the `Authorization: Bearer <token>` header, handles token expiry (15-min TTL) via automatic `/api/auth/refresh`, and retries seamlessly without ever throwing `HTTP 401 Unauthorized`.
-  - In `src/api/client.ts`, normalized the `Authorization` request header injector to use case-insensitive `config.headers.set('Authorization', ...)`.
-  - In `app/(manufacturer)/twins/create.tsx`, fixed cross-platform `FormData` upload so that on Web it converts the logo to a proper binary `Blob` (or generates a fallback 512x512 PNG brand canvas), preventing backend Multer file rejection.
-  - In `app/(manufacturer)/products/new.tsx`, randomized default SKU (`WCH-NEW-###`) to prevent 409 Conflict with pre-seeded database SKUs.
-- **Zero Backend Changes / Backend Reverted:** Confirmed backend code is 100% untouched and in its original pristine state (`git checkout -- .` executed in `../backend`). All fixes are strictly encapsulated within the frontend.
-- **Batch Product Filtering in Twins Minting:** In `app/(manufacturer)/twins/create.tsx`, filtered production batches dynamically by `effectiveProductId`, auto-selecting matching batches and preventing 404/400 mismatch errors. Added a direct `+ New Batch` link and empty-state guidance if no batches exist for a selected product.
-- **Guaranteed 512×512 Logo Sizing:** In `app/(manufacturer)/twins/create.tsx`, Web uploads now render the picked logo (or default brand logo) onto a 512×512 canvas before generating the PNG blob, guaranteeing that the image meets the backend's strict 512×512 minimum dimension requirement.
-- **Multipart Boundary Fix for Axios Web:** Removed manual `'Content-Type': 'multipart/form-data'` overrides in `src/api/client.ts`, `src/api/manufacturer.ts`, and `src/api/scan.ts` so Axios and the browser automatically compute the multipart boundary header.
-- **Cross-Platform FormData Image Scanner:** Created `appendImageToFormData` in `src/utils/files.ts` to convert URIs into native Blobs on Web, fixing image uploads in `app/(consumer)/index.tsx`, `app/(retailer)/scan.tsx`, and `app/(manufacturer)/scan.tsx`.
-- **Seed Auth & Dev Menu Alignment:** Aligned `DevMenu.tsx` and `src/api/mocks/mockData.ts` with real PostgreSQL database UUIDs and credentials (`maker@veritwin.dev`, `retail@veritwin.dev`, `riya@veritwin.dev`, `arjun@veritwin.dev`) ensuring seamless switching between accounts with genuine backend JWT tokens.
-- **`queryString.stringify` Bundler Compatibility:** Fixed by locking `query-string` to `@7.1.3` (CommonJS compatible).
+## 1. Accomplishments to Date
+
+### 1.1 Starter Bloat Stripped & Architecture Set
+* Clean, modular architecture organized into `api/`, `app/`, `components/ui/`, `components/navigation/`, `store/`, `theme/`, `types/`, and `utils/`.
+
+### 1.2 Design System Implemented (`DESIGN-intercom.md`)
+* Warm cream ground (`#f5f1ec`), floating white cards (`#ffffff`), hairline borders (`#d3cec6`), charcoal ink (`#111111`), Fin Orange accent (`#ff5600`).
+* Role Accents: Manufacturer Indigo (`#4338ca`), Retailer Orange (`#ea580c`), Consumer Teal (`#0d9488`).
+* UI primitives: `Button`, `Input`, `Card`, `Badge`, `StatusBadge`, `SpecList`, `EmptyState`, `AuthenticatedImage`, `Timeline`, `TwinCard`, `DevLogsModal`.
+
+### 1.3 Live PostgreSQL Authentication & Token Rotation (Milestones F0 & F1)
+* Live authentication against Node/Express & PostgreSQL on `http://localhost:4000/api`.
+* Cookie-Based Refresh Token Rotation with replay protection verified.
+
+### 1.4 Unified PhonePe Bottom Navigation Across All Roles
+* Center elevated 56px floating QR scanner button with role-themed glow ring.
+* Smart auto-hide on detail and creation flows (`products/new`, `products/[id]`, `batches/new`, `twins/create`, `twins/[id]`, `sell/[twinId]`, `scan-result`).
+
+### 1.5 Milestone F3: Manufacturer Twin Creation & Assets Flow (Complete & Verified ✅)
+* **Resolved Navigation Architecture**: Canonical outer `<Stack>` + nested `(tabs)` navigator pattern.
+* **Twin Creation Stepper (`src/app/(manufacturer)/twins/create.tsx`)**: Product ➔ Batch ➔ Quantity ➔ Logo Picker (gallery) ➔ Review & Mint multipart upload.
+* **Generation Result View**: Serial numbers, 32-bit watermark hex codes, watermarked logo preview, signed fallback QR codes, Save to Gallery & Share actions.
+* **Twins Catalog List & Detail View (`src/app/(manufacturer)/twins/index.tsx` & `[id].tsx`)**: Filter chips, real-time search, integrity chain verification, and event appending.
+
+### 1.6 Milestone F4: Retailer Inventory, Lifecycle Timeline & Event Sheets (Complete & Verified ✅)
+* **Retailer Navigation Architecture**:
+  * Restructured `src/app/(retailer)` into canonical outer `<Stack>` with nested `(tabs)` (`index`, `pos`, `scan`, `sales`, `profile`) and sub-screens (`twins/[id]`, `sell/[twinId]`).
+* **Retailer Inventory View (`src/app/(retailer)/(tabs)/index.tsx`)**:
+  * Real-time search by serial number or product name (`q` parameter).
+  * Segmented control toggle: `Incoming (IN_TRANSIT)` vs `In Store (IN_RETAIL)` with live count badges.
+  * Incoming items: "Mark Received" quick action modal (`POST /retailer/twins/:id/events`).
+  * In-store items: "Inspect" quality check modal (`OK`, `DAMAGED`, `SUSPICIOUS`) and "Sell (POS)" action buttons.
+* **Retailer Twin Detail & Ledger (`src/app/(retailer)/twins/[id].tsx`)**:
+  * Role-filtered digital twin view via `GET /products/twins/:twinId`.
+  * Contextual actions (`Mark Received`, `Log Inspection`, `Sell Unit at POS`) and Cryptographic Provenance Timeline.
+* **Enhanced Shared Timeline (`src/components/ui/Timeline.tsx`)**:
+  * Tap-to-copy SHA-256 event hash pills (`expo-clipboard`) with inline "Copied" feedback.
+  * Expandable metadata accordion displaying condition verdicts, tracking numbers, and custom metadata.
+
+### 1.7 Milestone F5: Dual-Mode Scanner & Verdict Screen (Complete & Verified ✅)
+* **Dual-Mode Camera Component (`src/components/ScannerView.tsx`)**:
+  * Real-time camera viewfinder using `expo-camera` (`CameraView`) with permissions handling.
+  * Square alignment guide overlay (corner brackets, dimmed surrounding mask, target icon, alignment hint).
+  * **Logo Watermark Mode**:
+    * Shutter capture button with haptic feedback.
+    * Square crop computation from center of high-res photo.
+    * Image manipulation (`expo-image-manipulator`) cropping and resizing to 1024px JPEG without over-compression (quality 0.92).
+    * Photo library picker fallback (`expo-image-picker`) for testing with saved photos.
+  * **Signed QR Barcode Mode**:
+    * Barcode scanning with 2-second debounce lock and haptic feedback.
+    * Flash/Torch toggle button (`enableTorch`).
+  * **Low-Confidence Fallback Logic**:
+    * Intercepts `422 WATERMARK_LOW_CONFIDENCE` (`details.fallback_required === true`).
+    * Built-in fallback bottom sheet offering "Retry Logo Scan" or "Switch to QR Scan".
+    * Auto-switch to QR scan after 2 consecutive low-confidence watermark reads (`lowConfidenceStreak >= 2`).
+* **Scan API & State Store (`src/api/scan.ts`, `src/store/scanStore.ts`, `src/hooks/useScanner.ts`)**:
+  * Multipart `POST /products/scan-logo` with image payload and optional `x-mock-twin-code` header.
+  * JSON `POST /products/scan-qr` with `{ qr_payload }`.
+  * Zustand store managing scan verdicts, busy state, and fallback streak tracking.
+* **Shared Verdict Screen (`src/app/scan-result.tsx`)**:
+  * Distinct, high-contrast verdict banners:
+    * `GENUINE`: Green banner (`#f0fdf4`), product name, brand, MRP, specs list, batch details, and cryptographic provenance chain. "You own this item" vault badge when `is_owner: true`.
+    * `ALREADY_CLAIMED`: Amber lock banner (`#fffbeb`), limited unit summary (serial, product, claimed date), and P2P resale transfer guidance.
+    * `FAKE`: Red warning banner (`#fef2f2`), technical diagnostic reason (`TWIN_NOT_FOUND`, `INVALID_SIGNATURE`), and "Report Suspected Counterfeit" action.
+  * Method & Confidence chip (`Watermark (confidence %)` vs `Signed QR`).
+  * Dynamic action buttons driven strictly by backend `allowed_actions`:
+    * `RECEIVE`: "Mark Received into Store" modal sheet.
+    * `INSPECT`: "Log Store Inspection" modal sheet (`OK`, `DAMAGED`, `SUSPICIOUS`).
+    * `SELL`: "Launch Point of Sale (POS)" shortcut prefilling unit info.
+    * `APPEND_EVENT`: "Manufacturer Twin Ledger" navigation shortcut.
+    * `INITIATE_TRANSFER`: "Initiate P2P Handshake" shortcut.
+  * Haptic feedback on verdict mount (`expo-haptics`).
+* **Scanner Integration Across All Roles**:
+  * Manufacturer: `src/app/(manufacturer)/(tabs)/scan.tsx`
+  * Retailer: `src/app/(retailer)/(tabs)/scan.tsx`
+  * Consumer: `src/app/(consumer)/scan.tsx`
+  * Bottom Tab Bar center scanner button auto-routes directly to the active role's live scanner.
+
+### 1.8 Milestone F6: Retailer POS Handover & Consumer Vault (Complete & Verified ✅)
+* **Retailer Point of Sale & Sales Ledger (`src/app/(retailer)/(tabs)/pos.tsx`, `sell/[twinId].tsx`, `sales.tsx`)**:
+  * In-store unit picker or pre-selected unit sync from Inventory / Twin Detail / `scan-result` (`SELL` action).
+  * Consumer lookup (`GET /retailer/consumers/lookup`) with seeded demo chips (`riya@veritwin.dev`, `arjun@veritwin.dev`).
+  * First sale handover (`POST /retailer/twins/:id/sell`) with confirmation prompt, receipt modal, and focus-refreshed Sales Ledger (`GET /retailer/sales`).
+* **Consumer Stack Navigation & Vault List (`src/app/(consumer)/_layout.tsx`, `(tabs)/index.tsx`)**:
+  * Canonical outer `<Stack>` + nested `(tabs)` (`index`, `transfer`, `scan`, `activity`, `profile`) with automatic tab-bar hiding on `vault/[twinId]`.
+  * Tappable vault item cards (`GET /consumer/vault`) with `"Transfer Pending"` badge, `useFocusEffect` refresh, Retry error state, and `"Verify & Claim Product"` empty-state CTA.
+* **Consumer Ownership Certificate Detail (`src/app/(consumer)/vault/[twinId].tsx`)**:
+  * Fetches `GET /consumer/vault/:twinId` and displays ownership certificate, appraised MRP, `SpecList`, batch origin, read-only masked SHA-256 `Timeline`, and `"Sell / Initiate Transfer"` CTA.
+* **Consumer Ownership Activity (`src/app/(consumer)/(tabs)/activity.tsx`)**:
+  * Live aggregated provenance feed across owned vault items with tap-to-copy SHA-256 hash pills and certificate navigation.
+* **Multipart Scan Fix (`src/api/scan.ts`, `src/api/client.ts`)**:
+  * Fixed Web `FormData` `File`/`Blob` handling, `.jpg` -> `image/jpeg` normalization, and multipart `Content-Type` boundary handling for `POST /products/scan-logo`.
+
+### 1.9 Milestone F7: Peer-to-Peer Resale Handshake (Complete & Verified ✅)
+* **P2P API & Error Mapping (`src/api/consumer.ts`, `src/types/api.ts`, `src/utils/errors.ts`)**:
+  * Typed `createTransfer`, `getTransferStatus`, `cancelTransfer`, and `claimTransfer` with `TRANSFER_INVALID` & `TRANSFER_QR` hint mapping.
+* **P2P UI Components (`src/components/ui/CountdownRing.tsx`, `src/components/ui/QRCodeCard.tsx`)**:
+  * `CountdownRing` SVG progress ring driven from `expires_at` timestamp (accurate across backgrounding, cleans up interval on expiry).
+  * `QRCodeCard` (`260px` vector QR with white quiet zone and tap-to-copy payload pill).
+* **Seller Handshake & Hub (`src/app/(consumer)/(tabs)/transfer.tsx`, `src/app/(consumer)/transfer/[twinId].tsx`)**:
+  * Interactive P2P Hub listing owned items + buyer claim entry point.
+  * Seller flow: `POST /consumer/transfers`, `expo-keep-awake`, 2s status polling, cancel transfer (`DELETE /consumer/transfers/:id`), celebration transition on `CLAIMED`, and `"Generate New QR"` on `EXPIRED`.
+* **Buyer QR Claim (`src/app/(consumer)/transfer/claim.tsx`)**:
+  * QR-only `CameraView`, `scanFromURLAsync` Gallery QR decode, `"Paste VTX1 Payload"` modal, atomic `POST /consumer/transfers/claim`, and acquired certificate transition.
+
+### 1.10 Milestone F8: Manufacturer Analytics, Audit Feed & Bulk Batch Events (Complete & Verified ✅)
+* **Analytics Dashboard (`src/app/(manufacturer)/(tabs)/index.tsx`, `src/api/manufacturer.ts`)**:
+  * Live `GET /manufacturer/analytics/overview?days=7|30|90` with time-window toggle (`7d`, `30d`, `90d`).
+  * 2×2 KPI cards, twin lifecycle stacked bar (`MANUFACTURED` ➔ `SOLD`), Watermark vs Signed QR split + `QR Fallback %`, verdict breakdown (`GENUINE`, `ALREADY_CLAIMED`, `FAKE`), daily scan bar chart, and tappable Clone Alerts.
+* **Global Audit Feed (`src/app/(manufacturer)/audit.tsx`)**:
+  * Paginated `GET /manufacturer/audit` trail with `event_type` filter chips, copyable SHA-256 hash pills, and tap-to-twin navigation.
+* **Bulk Batch Events (`src/app/(manufacturer)/(tabs)/batches.tsx`)**:
+  * Bulk modal for `QA_PASSED` and `DISPATCHED_TO_RETAIL` (with destination retailer selection) displaying `updated` and `skipped` results.
+
+### 1.11 Milestone F9: Accessibility, Polish & Demo Readiness (Complete & Verified ✅)
+* **Cross-Role Route Protection (`src/components/auth/RoleGuard.tsx`)**:
+  * Wrapped `(manufacturer)/_layout.tsx`, `(retailer)/_layout.tsx`, and `(consumer)/_layout.tsx` to redirect unauthenticated sessions to `/(auth)/login` and cross-role deep links to each user's assigned dashboard.
+* **Standardized Error & Focus Refresh (`src/components/ui/ErrorState.tsx`)**:
+  * Added reusable `ErrorState` with Retry CTA and `useFocusEffect` refresh across Manufacturer Products, Twins Catalog, Retailer Inventory, and Retailer Sales.
+* **Hardware Back & Camera Settings Polish**:
+  * Added Android `BackHandler` cleanup on `scan-result.tsx` and `"Open App Settings"` (`Linking.openSettings()`) fallback on `ScannerView.tsx` and `transfer/claim.tsx` when camera permission cannot be re-prompted.
+* **Documentation (`README.md`, `docs/MILESTONE_F9.md`)**:
+  * Replaced default Expo README with VeriTwin setup, demo credentials, verification commands, and 5-step demo rehearsal checklist.
+
+### 1.12 Milestone F10: Manufacturer Easy Delete & Full Cascade Cleanup (Complete & Verified ✅)
+* **Contract & Backend (`00_SHARED_CONTRACT.md` v1.1.0, `backend/api`):** Added `DELETE /api/manufacturer/twins/:twinId`, `DELETE /api/manufacturer/batches/:batchId`, and `DELETE /api/manufacturer/products/:productId` with transactional purge of `scan_logs`, `transfer_tokens`, `lifecycle_events`, `digital_twins`, `batches`, `product_audit`, and orphaned `storage/{watermarked,qr,originals}` PNGs (`cleanup.service.ts`), guarded by transaction-local `veritwin.allow_cascade_purge = 'on'`.
+* **Frontend Manufacturer UI (`src/utils/confirm.ts`, `src/api/manufacturer.ts`):** Added cross-platform confirmation dialogs and delete buttons across Twins Catalog, Twin Detail, Batches List, Products List, and Product Detail ([MILESTONE_F10.md](file:///D:/mini_project/VeriTwin/frontend/docs/MILESTONE_F10.md)).
+
+### 1.13 Milestone F11: Production Hardening, Correlation, Offline Cache & Governance (Complete & Verified ✅)
+* **Contract & Backend (`00_SHARED_CONTRACT.md` v1.2.0):** Added `RESOURCE_IN_CIRCULATION` guard (`?force=true` override), versioned `schema_migrations` (`002_cascade_purge_function.sql`), startup production secret checks, `StorageProvider` interface, and `X-Request-Id` correlation across Express (`errorHandler`, `auth`, `requireRole`, `imageServiceClient`) and FastAPI (`app/main.py`).
+* **Frontend & Offline Vault Cache:** Unified two-step force-purge prompt (`runCascadeDeleteWithPrompt`), `[req:<shortId>]` tracing in `DevLogsModal`, and offline per-user Vault/Certificate snapshots (`vaultCache.ts`) ([MILESTONE_F11.md](file:///D:/mini_project/VeriTwin/frontend/docs/MILESTONE_F11.md)).
+
+### 1.14 Quality & Build Verification
+* **TypeScript & Lint:** Backend `tsc` (`backend/api`), Python `py_compile`, Frontend `tsc`, and `npx expo lint` pass with **0 errors**.
+* **Builds & Automated Test Suites:** Backend `npm run build` (`0`), Vitest unit & integration suites (`13` files / `75` tests in `testing/`), and `npx expo export --platform web` (`dist/`, `45` bundles) pass.
+* **Tracked Next Steps:** Physical phone camera steganography matrix in [`HOW_TO_RUN.md`](file:///D:/mini_project/VeriTwin/HOW_TO_RUN.md#L150-L158) (requires physical device hardware).
 
 ---
 
-## 2. Key Architecture & Design Highlights
-- **Intercom Aesthetic (`DESIGN-intercom.md`):** Soft cream-white canvas ground (`#f5f1ec`), floating white card tiles (`#ffffff`) with thin hairline borders (`1px solid #d3cec6`), charcoal ink typography (`#111111`), Fin Orange accent (`#ff5600`), and role-specific accent colors (Manufacturer `#4F46E5`, Retailer `#EA580C`, Consumer `#0D9488`).
-- **Consumer Starting Experience (`app/(consumer)/index.tsx`):**
-  - Instant visibility into **"Owned Products"** (digital certificates held in vault).
-  - High-level authenticity stats.
-  - Quick action to claim incoming P2P transfers.
-  - Persistent, high-visibility **"Open Product Scanner"** button at the bottom of the screen.
-- **Unified 3-in-1 Mobile App:** Seamless role experiences for Consumer, Retailer, and Manufacturer in a single codebase with role-based routing and deep-link guards.
-- **Dual Verification Modality:** Primary DWT-DCT watermark extraction via guided logo camera capture, with seamless fallback to HMAC-SHA256 signed QR codes when lighting is poor or confidence is low.
-- **Zero Business Logic Hardcoding:** Scan result screens and detail screens render action buttons exclusively based on `allowed_actions` returned by the backend engine.
+## 2. How to Run the App
 
----
-
-## 3. How to Run the Frontend
-
-### 1. Install & Start Expo
+### Step 1: Ensure Backend is Running
+In terminal 1:
 ```powershell
-cd D:\springboot\miniproject\VeriTwin\frontend
-npm run start
+cd D:\mini_project\VeriTwin\backend\api
+npm run dev
 ```
+*(Runs on `http://localhost:4000`)*
 
-### 2. Run on Device / Web
-- Press `w` to open web preview in browser.
-- Press `a` to run on Android emulator or scan QR with Expo Go on a physical phone.
-- Toggle mock mode in `.env`: `EXPO_PUBLIC_USE_MOCKS=true` (offline test) or `false` (connected to `http://localhost:4000/api`).
+### Step 2: Start Expo Dev Server
+In terminal 2:
+```powershell
+cd D:\mini_project\VeriTwin\frontend
+npx expo start
+```
+* Press `w` to open in browser (Web).
+* Press `a` for Android emulator or scan QR code with Expo Go on a physical phone.
 
-### 3. Demo Accounts
-- **Manufacturer:** `maker@veritwin.dev` / `Maker@123`
-- **Retailer:** `retail@veritwin.dev` / `Retail@123`
-- **Consumer (Owner):** `riya@veritwin.dev` / `Riya@123`
-- **Consumer (Buyer):** `arjun@veritwin.dev` / `Arjun@123`
+---
+
+## 3. What to Do Next (Tracked Roadmap)
+
+* **All tracked frontend & post-F9 milestones (F0–F11) and critical TODO fixes are complete.** See [TODO_FIXES.md](file:///D:/mini_project/VeriTwin/frontend/docs/TODO_FIXES.md) and [MILESTONE_F11.md](file:///D:/mini_project/VeriTwin/frontend/docs/MILESTONE_F11.md) for verification details.

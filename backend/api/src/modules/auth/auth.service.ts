@@ -182,13 +182,21 @@ export async function refresh(input: { refresh_token: string }): Promise<TokenPa
   return generateTokens(token.user_id, token.role);
 }
 
-export async function logout(input: { refresh_token: string; userId: string }): Promise<void> {
+export async function logout(input: { refresh_token: string; userId?: string }): Promise<void> {
   const tokenHash = sha256hex(input.refresh_token);
-  await pool.query(
-    `UPDATE refresh_tokens SET revoked_at = now()
-     WHERE token_hash = $1 AND user_id = $2 AND revoked_at IS NULL`,
-    [tokenHash, input.userId],
-  );
+  if (input.userId) {
+    await pool.query(
+      `UPDATE refresh_tokens SET revoked_at = now()
+       WHERE token_hash = $1 AND user_id = $2 AND revoked_at IS NULL`,
+      [tokenHash, input.userId],
+    );
+  } else {
+    await pool.query(
+      `UPDATE refresh_tokens SET revoked_at = now()
+       WHERE token_hash = $1 AND revoked_at IS NULL`,
+      [tokenHash],
+    );
+  }
 }
 
 export async function getMe(userId: string): Promise<UserRow> {

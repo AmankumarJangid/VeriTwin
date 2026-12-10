@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { pool } from '../../db/pool';
 import { conflict, notFound } from '../../utils/errors';
 import { parsePagination, buildMeta } from '../../utils/pagination';
+import { assertDeletionAllowed, purgeTwinsInTx, deleteOrphanedAssets } from './cleanup.service';
 
 // ─── Zod Schemas ─────────────────────────────────────────────────────────────
 
@@ -128,5 +129,60 @@ export async function listBatches(req: Request, res: Response, next: NextFunctio
     });
   } catch (err) {
     next(err);
+  }
+}
+
+// ─── DELETE /api/manufacturer/batches/:batchId ───────────────────────────────
+
+export async function deleteBatch(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const client = await pool.connect();
+  try {
+    const manufacturerId = req.user!.id;
+    const { batchId } = req.params;
+
+    const batchRes = await client.query<{ id: string; batch_no: string }>(
+      `SELECT b.id, b.batch_no
+       FROM batches b
+       JOIN products p ON p.id = b.product_id
+       WHERE b.id = $1 AND p.manufacturer_id = $2`,
+      [batchId, manufacturerId],
+    );
+
+    if (!batchRes.rows.length) {
+      return next(notFound('Batch not found or does not belong to you'));
+    }
+
+    const { batch_no } = batchRes.rows[0];
+
+    const twinsRes = await client.query<{ id: string }>(
+      `SELECT id FROM digital_twins WHERE batch_id = $1`,
+      [batchId],
+    );
+    const twinIds = twinsRes.rows.map((r) => r.id);
+    const force = req.query.force === 'true';
+
+    await assertDeletionAllowed(client, twinIds, force);
+
+    await client.query('BEGIN');
+    const assets = await purgeTwinsInTx(client, twinIds);
+    await client.query(`DELETE FROM batches WHERE id = $1`, [batchId]);
+    await client.query('COMMIT');
+
+    await deleteOrphanedAssets(assets);
+
+    res.json({
+      success: true,
+      data: {
+        deleted: true,
+        batch_id: batchId,
+        batch_no,
+        deleted_twins: twinIds.length,
+      },
+    });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    next(err);
+  } finally {
+    client.release();
   }
 }

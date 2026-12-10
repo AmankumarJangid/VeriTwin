@@ -17,6 +17,7 @@ import * as imageService from '../../services/imageServiceClient';
 import * as storage from '../../services/storage';
 import * as eventLog from '../../services/eventLog';
 import { buildTwinView } from '../../services/twinView';
+import { assertDeletionAllowed, purgeTwinsInTx, deleteOrphanedAssets } from './cleanup.service';
 
 export const createTwinsSchema = z.object({
   product_id: z.string().uuid(),
@@ -130,7 +131,8 @@ export async function createTwins(
       // Watermark image
       let watermarkedBuffer: Buffer;
       try {
-        watermarkedBuffer = await imageService.encode(req.file.buffer, twinCode);
+        const reqId = (req as Request & { id?: string }).id;
+        watermarkedBuffer = await imageService.encode(req.file.buffer, twinCode, reqId);
       } catch (encodeErr) {
         throw imageServiceUnavailable(
           'Image watermarking service failed or unavailable',
@@ -418,5 +420,54 @@ export async function getTwinById(
     });
   } catch (error) {
     next(error);
+  }
+}
+
+export async function deleteTwin(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  const client = await pool.connect();
+  try {
+    const { twinId } = req.params;
+    const manufacturerId = req.user!.id;
+
+    const twinCheck = await client.query<{ id: string; serial_number: string }>(
+      `SELECT t.id, t.serial_number
+       FROM digital_twins t
+       JOIN products p ON t.product_id = p.id
+       WHERE t.id = $1 AND p.manufacturer_id = $2`,
+      [twinId, manufacturerId],
+    );
+
+    if (!twinCheck.rows.length) {
+      throw notFound('Digital twin not found');
+    }
+
+    const { serial_number } = twinCheck.rows[0];
+    const force = req.query.force === 'true';
+
+    await assertDeletionAllowed(client, [twinId], force);
+
+    await client.query('BEGIN');
+    const assets = await purgeTwinsInTx(client, [twinId]);
+    await client.query('COMMIT');
+
+    await deleteOrphanedAssets(assets);
+
+    res.json({
+      success: true,
+      data: {
+        deleted: true,
+        twin_id: twinId,
+        serial_number,
+      },
+    });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    next(error);
+  } finally {
+    client.release();
   }
 }

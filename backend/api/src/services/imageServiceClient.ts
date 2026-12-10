@@ -2,7 +2,11 @@ import axios from 'axios';
 import FormData from 'form-data';
 import { env } from '../config/env';
 
-export async function encode(imageBuffer: Buffer, twinCode: string): Promise<Buffer> {
+export async function encode(
+  imageBuffer: Buffer,
+  twinCode: string,
+  requestId?: string,
+): Promise<Buffer> {
   if (env.IMAGE_SERVICE_MOCK) {
     return imageBuffer;
   }
@@ -15,6 +19,7 @@ export async function encode(imageBuffer: Buffer, twinCode: string): Promise<Buf
     headers: {
       ...form.getHeaders(),
       'X-Internal-Key': env.IMAGE_SERVICE_KEY,
+      ...(requestId ? { 'X-Request-Id': requestId } : {}),
     },
     responseType: 'arraybuffer',
   });
@@ -29,7 +34,11 @@ export interface DecodeResult {
   [key: string]: unknown;
 }
 
-export async function decode(imageBuffer: Buffer, mockTwinCode?: string): Promise<DecodeResult> {
+export async function decode(
+  imageBuffer: Buffer,
+  mockTwinCode?: string,
+  requestId?: string,
+): Promise<DecodeResult> {
   if (mockTwinCode) {
     return { decoded: true, twin_code: mockTwinCode.toUpperCase(), confidence: 1.0 };
   }
@@ -48,6 +57,7 @@ export async function decode(imageBuffer: Buffer, mockTwinCode?: string): Promis
       headers: {
         ...form.getHeaders(),
         'X-Internal-Key': env.IMAGE_SERVICE_KEY,
+        ...(requestId ? { 'X-Request-Id': requestId } : {}),
       },
     },
   );

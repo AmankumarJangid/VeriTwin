@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { pool } from '../../db/pool';
 import { AppError, conflict, notFound } from '../../utils/errors';
 import { parsePagination, buildMeta } from '../../utils/pagination';
+import { assertDeletionAllowed, purgeTwinsInTx, deleteOrphanedAssets } from './cleanup.service';
 
 // ─── Zod Schemas ────────────────────────────────────────────────────────────
 
@@ -247,5 +248,67 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
     }
   } catch (err) {
     next(err);
+  }
+}
+
+// ─── DELETE /api/manufacturer/products/:productId ─────────────────────────────
+
+export async function deleteProduct(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const client = await pool.connect();
+  try {
+    const manufacturerId = req.user!.id;
+    const { productId } = req.params;
+
+    const productRes = await client.query<{ id: string; sku: string }>(
+      `SELECT id, sku FROM products WHERE id = $1 AND manufacturer_id = $2`,
+      [productId, manufacturerId],
+    );
+
+    if (!productRes.rows.length) {
+      return next(notFound('Product not found'));
+    }
+
+    const { sku } = productRes.rows[0];
+
+    const batchesRes = await client.query<{ id: string }>(
+      `SELECT id FROM batches WHERE product_id = $1`,
+      [productId],
+    );
+    const twinsRes = await client.query<{ id: string }>(
+      `SELECT id FROM digital_twins WHERE product_id = $1`,
+      [productId],
+    );
+    const twinIds = twinsRes.rows.map((r) => r.id);
+    const force = req.query.force === 'true';
+
+    await assertDeletionAllowed(client, twinIds, force);
+
+    await client.query('BEGIN');
+    const assets = await purgeTwinsInTx(client, twinIds);
+    await client.query(`DELETE FROM batches WHERE product_id = $1`, [productId]);
+    await client.query(`DELETE FROM product_audit WHERE product_id = $1`, [productId]);
+    await client.query(`DELETE FROM products WHERE id = $1 AND manufacturer_id = $2`, [
+      productId,
+      manufacturerId,
+    ]);
+    await client.query('COMMIT');
+
+    await deleteOrphanedAssets(assets);
+
+    res.json({
+      success: true,
+      data: {
+        deleted: true,
+        product_id: productId,
+        sku,
+        deleted_batches: batchesRes.rows.length,
+        deleted_twins: twinIds.length,
+      },
+    });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    next(err);
+  } finally {
+    client.release();
   }
 }

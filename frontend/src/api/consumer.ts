@@ -1,45 +1,68 @@
-import { apiClient } from './client';
+import { api, apiClient } from './client';
 import {
   ApiResponse,
-  ConsumerVaultItem,
-  TwinView,
-  TransferInitiateResponse,
-  TransferPollResponse,
-  TransferClaimResponse,
-} from '../types/api';
+  CancelTransferResponseData,
+  ClaimTransferResponseData,
+  ConsumerVaultData,
+  ConsumerVaultDetailData,
+  CreateTransferResponseData,
+  TransferStatusResponseData,
+  VaultItem,
+} from '@/types/api';
 
-export async function getConsumerVaultApi(params?: {
-  page?: number;
-  limit?: number;
-}): Promise<{ items: ConsumerVaultItem[]; meta?: any }> {
-  const res = (await apiClient.get('/consumer/vault', { params })) as ApiResponse<{ items: ConsumerVaultItem[] }>;
-  return { items: res.data.items, meta: res.meta };
-}
+export type {
+  VaultItem,
+  ConsumerVaultData,
+  ConsumerVaultDetailData,
+  CreateTransferResponseData,
+  TransferStatusResponseData,
+  CancelTransferResponseData,
+  ClaimTransferResponseData,
+};
 
-export async function getConsumerVaultItemApi(twinId: string): Promise<TwinView> {
-  const res = (await apiClient.get(`/consumer/vault/${twinId}`)) as ApiResponse<{ twin: TwinView }>;
-  return res.data.twin;
-}
+export const consumerApi = {
+  async getVault(params?: {
+    page?: number;
+    limit?: number;
+  }): Promise<{ items: VaultItem[]; meta?: ApiResponse<unknown>['meta'] }> {
+    const query = new URLSearchParams();
+    if (params?.page) query.append('page', params.page.toString());
+    if (params?.limit) query.append('limit', params.limit.toString());
 
-export async function initiateTransferApi(twinId: string): Promise<TransferInitiateResponse> {
-  const res = (await apiClient.post('/consumer/transfers', { twin_id: twinId })) as ApiResponse<TransferInitiateResponse>;
-  return res.data;
-}
+    const queryString = query.toString() ? `?${query.toString()}` : '';
+    const res = await apiClient.get<ApiResponse<ConsumerVaultData>>(`/consumer/vault${queryString}`);
+    return {
+      items: res.data.data?.items || [],
+      meta: res.data.meta,
+    };
+  },
 
-export async function pollTransferApi(transferId: string): Promise<TransferPollResponse> {
-  const res = (await apiClient.get(`/consumer/transfers/${transferId}`)) as ApiResponse<TransferPollResponse>;
-  return res.data;
-}
+  async getVaultItem(twinId: string): Promise<ConsumerVaultDetailData> {
+    const res = await api.get<ConsumerVaultDetailData>(`/consumer/vault/${twinId}`);
+    return res;
+  },
 
-export async function cancelTransferApi(transferId: string): Promise<{ transfer_id: string; status: string }> {
-  const res = (await apiClient.delete(`/consumer/transfers/${transferId}`)) as ApiResponse<{
-    transfer_id: string;
-    status: string;
-  }>;
-  return res.data;
-}
+  async createTransfer(twinId: string): Promise<CreateTransferResponseData> {
+    const res = await api.post<CreateTransferResponseData>('/consumer/transfers', {
+      twin_id: twinId,
+    });
+    return res;
+  },
 
-export async function claimTransferApi(qrPayload: string): Promise<TransferClaimResponse> {
-  const res = (await apiClient.post('/consumer/transfers/claim', { qr_payload: qrPayload })) as ApiResponse<TransferClaimResponse>;
-  return res.data;
-}
+  async getTransferStatus(transferId: string): Promise<TransferStatusResponseData> {
+    const res = await api.get<TransferStatusResponseData>(`/consumer/transfers/${transferId}`);
+    return res;
+  },
+
+  async cancelTransfer(transferId: string): Promise<CancelTransferResponseData> {
+    const res = await api.delete<CancelTransferResponseData>(`/consumer/transfers/${transferId}`);
+    return res;
+  },
+
+  async claimTransfer(qrPayload: string): Promise<ClaimTransferResponseData> {
+    const res = await api.post<ClaimTransferResponseData>('/consumer/transfers/claim', {
+      qr_payload: qrPayload,
+    });
+    return res;
+  },
+};

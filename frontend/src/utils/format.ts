@@ -1,92 +1,67 @@
-// Formatting helpers for VeriTwin UI
-import { TwinStatus, LifecycleEventType } from '../types/api';
-import { colors } from '../theme/colors';
+// Utility functions for formatting values throughout the app
 
-export function formatCurrency(amount: number, currency: string = 'INR'): string {
-  try {
-    return new Intl.NumberFormat('en-IN', {
-      style: 'currency',
-      currency: currency || 'INR',
-      maximumFractionDigits: 0,
-    }).format(amount);
-  } catch {
-    return `₹${amount.toLocaleString('en-IN')}`;
+export function formatCurrency(amount: number | string | undefined | null, currency: string = 'INR'): string {
+  if (amount === undefined || amount === null || amount === '') return '₹0';
+  const num = typeof amount === 'string' ? parseFloat(amount) : amount;
+  if (isNaN(num)) return '₹0';
+
+  // Format with Indian numbering system (lakhs/crores) if currency is INR
+  if (currency === 'INR') {
+    return `₹${num.toLocaleString('en-IN', {
+      maximumFractionDigits: 2,
+      minimumFractionDigits: num % 1 !== 0 ? 2 : 0,
+    })}`;
   }
-}
 
-export function formatDate(isoString: string): string {
-  if (!isoString) return '';
-  const date = new Date(isoString);
-  return date.toLocaleDateString('en-IN', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
-}
-
-export function formatDateTime(isoString: string): string {
-  if (!isoString) return '';
-  const date = new Date(isoString);
-  return `${date.toLocaleDateString('en-IN', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  })} ${date.toLocaleTimeString('en-IN', {
-    hour: '2-digit',
-    minute: '2-digit',
+  return `${currency} ${num.toLocaleString(undefined, {
+    maximumFractionDigits: 2,
+    minimumFractionDigits: 2,
   })}`;
 }
 
-export function formatRelativeTime(isoString: string): string {
-  if (!isoString) return '';
-  const now = Date.now();
-  const past = new Date(isoString).getTime();
-  const diffSec = Math.floor((now - past) / 1000);
-
-  if (diffSec < 60) return 'Just now';
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHours = Math.floor(diffMin / 60);
-  if (diffHours < 24) return `${diffHours}h ago`;
-  const diffDays = Math.floor(diffHours / 24);
-  if (diffDays < 30) return `${diffDays}d ago`;
-  return formatDate(isoString);
-}
-
-export function getStatusDetails(status: TwinStatus): { label: string; color: string; bg: string } {
-  switch (status) {
-    case 'MANUFACTURED':
-      return { label: 'Manufactured', color: colors.statusManufactured, bg: '#f3f4f6' };
-    case 'QA_PASSED':
-      return { label: 'QA Passed', color: colors.statusQaPassed, bg: '#eff6ff' };
-    case 'IN_TRANSIT':
-      return { label: 'In Transit', color: colors.statusInTransit, bg: '#f5f3ff' };
-    case 'IN_RETAIL':
-      return { label: 'In Store', color: colors.statusInRetail, bg: '#f0fdfa' };
-    case 'SOLD':
-      return { label: 'Sold / Owned', color: colors.statusSold, bg: '#f0fdf4' };
-    default:
-      return { label: status, color: colors.inkMuted, bg: colors.surface2 };
+export function formatDate(dateString: string | undefined | null): string {
+  if (!dateString) return '—';
+  try {
+    const date = new Date(dateString);
+    if (isNaN(date.getTime())) return dateString;
+    return date.toLocaleDateString('en-IN', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    });
+  } catch {
+    return dateString;
   }
 }
 
-export function getEventTypeLabel(eventType: LifecycleEventType): string {
-  switch (eventType) {
-    case 'MANUFACTURED':
-      return 'Unit Created & Watermarked';
-    case 'QA_PASSED':
-      return 'Factory QA Inspection Passed';
-    case 'DISPATCHED_TO_RETAIL':
-      return 'Dispatched to Retailer';
-    case 'RECEIVED_AT_RETAIL':
-      return 'Received at Retail Store';
-    case 'INSPECTED':
-      return 'Store Inspection Logged';
-    case 'FIRST_SALE':
-      return 'First-Hand Retail Sale';
-    case 'RESOLD':
-      return 'P2P Ownership Transfer';
-    default:
-      return eventType;
+export function formatDateTime(dateString: string | undefined | null): string {
+  if (!dateString) return '—';
+  try {
+    const date = new Date(dateString);
+    if (isNaN(date.getTime())) return dateString;
+    return date.toLocaleDateString('en-IN', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return dateString;
   }
+}
+
+export function formatSpecKey(key: string): string {
+  return key
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .replace(/ Mm\b/g, ' (mm)')
+    .replace(/ M\b/g, ' (m)')
+    .replace(/ Kg\b/g, ' (kg)')
+    .replace(/ Cm\b/g, ' (cm)');
+}
+
+export function capitalize(str: string): string {
+  if (!str) return '';
+  return str.charAt(0).toUpperCase() + str.slice(1).toLowerCase();
 }

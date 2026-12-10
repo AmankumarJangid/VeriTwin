@@ -1,6 +1,8 @@
 import os
 import io
 import time
+import uuid
+import logging
 import cv2
 import numpy as np
 from fastapi import FastAPI, UploadFile, File, Form, Header, HTTPException, Request
@@ -10,7 +12,28 @@ from app.watermark import encode_image
 from app.preprocess import multi_variant_decode
 from app.schemas import DecodeResponse, HealthResponse
 
+logger = logging.getLogger("veritwin.image_service")
+logging.basicConfig(level=logging.INFO)
+
 app = FastAPI(title="VeriTwin Image Service", version="1.0.0")
+
+
+@app.middleware("http")
+async def attach_request_id(request: Request, call_next):
+    req_id = request.headers.get("x-request-id") or str(uuid.uuid4())
+    start = time.perf_counter()
+    response = await call_next(request)
+    elapsed_ms = round((time.perf_counter() - start) * 1000, 1)
+    response.headers["X-Request-Id"] = req_id
+    logger.info(
+        "%s %s -> %s (%.1fms) [req:%s]",
+        request.method,
+        request.url.path,
+        response.status_code,
+        elapsed_ms,
+        req_id,
+    )
+    return response
 
 INTERNAL_KEY = os.environ.get("IMAGE_SERVICE_KEY", "internal-shared-secret")
 

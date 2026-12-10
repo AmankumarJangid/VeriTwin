@@ -210,7 +210,8 @@ Seller poll sees status = CLAIMED → closes QR screen, vault refreshes
 - **IDs:** UUID v4 strings. **Timestamps:** ISO-8601 UTC (`2026-11-17T10:30:00.000Z`). **Money:** number with 2 decimals, `currency` = `"INR"`.
 - **Pagination (list endpoints):** query `?page=1&limit=20` (max 100). Response `meta`: `{ "page":1, "limit":20, "total":134, "total_pages":7 }`.
 
-### 6.1 Success envelope
+### 6.1 Success envelope & Correlation Header
+Every API response sets header `X-Request-Id` (echoing caller's `X-Request-Id` if provided, or generating a UUID v4) and propagates it to internal services.
 ```json
 { "success": true, "data": { }, "meta": { } }
 ```
@@ -223,7 +224,8 @@ Seller poll sees status = CLAIMED → closes QR screen, vault refreshes
   "error": {
     "code": "FORBIDDEN",
     "message": "Your role cannot perform this action.",
-    "details": { }
+    "details": { },
+    "request_id": "uuid"
   }
 }
 ```
@@ -242,6 +244,7 @@ Seller poll sees status = CLAIMED → closes QR screen, vault refreshes
 | 404 | `NOT_FOUND` | resource missing (or hidden by ownership rules) |
 | 404 | `TRANSFER_INVALID` | unknown transfer token |
 | 409 | `CONFLICT` | duplicate SKU / email / batch_no |
+| 409 | `RESOURCE_IN_CIRCULATION` | target twin/batch/product has active custody (`IN_TRANSIT`, `IN_RETAIL`, `SOLD`) and `?force=true` was omitted (`details.circulated_count`, `details.breakdown`) |
 | 409 | `INVALID_STATE_TRANSITION` | violates state machine (`details.current_status`, `details.allowed_from`) |
 | 409 | `TRANSFER_ALREADY_USED` | token already claimed/cancelled |
 | 410 | `TRANSFER_EXPIRED` | token past `expires_at` |
@@ -379,6 +382,11 @@ Request
 #### `GET /api/manufacturer/products/:productId`
 `200 { data:{ "product":Product, "stats":{ "twins_total":120,"sold":40,"in_retail":30 } } }`
 
+#### `DELETE /api/manufacturer/products/:productId?force=true`
+Cascade deletes the product along with its `product_audit`, `batches`, `digital_twins`, `lifecycle_events`, `transfer_tokens`, `scan_logs`, and orphaned asset files.
+Unless `?force=true` is supplied, returns `409 RESOURCE_IN_CIRCULATION` if any minted twin under this product has left factory custody (`IN_TRANSIT`, `IN_RETAIL`, `SOLD`).
+`200 { data:{ "deleted":true, "product_id":"uuid", "sku":"WCH-CHR-001", "deleted_batches":2, "deleted_twins":10 } }` · Errors: `404 NOT_FOUND`, `409 RESOURCE_IN_CIRCULATION`
+
 #### `PATCH /api/manufacturer/products/:productId`
 Request (any subset): `{ "name":"…","mrp":26999.00,"material":"…","specs":{…},"description":"…" }`
 `200 { data:{ "product":Product } }` (MRP/spec edits are written to `product_audit` and don't alter old events.)
@@ -393,6 +401,11 @@ Request
 
 #### `GET /api/manufacturer/batches?page=1&limit=20&product_id=uuid`
 `200 { data:{ "batches":[ Batch & { "twins_count":25 } ] }, meta }`
+
+#### `DELETE /api/manufacturer/batches/:batchId?force=true`
+Cascade deletes the batch and all its minted `digital_twins` + events + tokens + scan logs + orphaned assets.
+Unless `?force=true` is supplied, returns `409 RESOURCE_IN_CIRCULATION` if any twin in this batch has left factory custody (`IN_TRANSIT`, `IN_RETAIL`, `SOLD`).
+`200 { data:{ "deleted":true, "batch_id":"uuid", "batch_no":"B-2026-11-A", "deleted_twins":25 } }` · Errors: `404 NOT_FOUND`, `409 RESOURCE_IN_CIRCULATION`
 
 #### `POST /api/manufacturer/twins` — create Digital Twins + assets
 `multipart/form-data`
@@ -425,6 +438,11 @@ Errors: `400 VALIDATION_ERROR`, `413`, `415`, `503 IMAGE_SERVICE_UNAVAILABLE`.
 
 #### `GET /api/manufacturer/twins/:twinId`
 `200 { data:{ "twin":TwinView, "assets":{ "watermarked_logo_url":"…","fallback_qr_url":"…","fallback_qr_payload":"VT1…" } } }`
+
+#### `DELETE /api/manufacturer/twins/:twinId?force=true`
+Cascade deletes the digital twin, its `lifecycle_events`, `transfer_tokens`, `scan_logs`, and orphaned storage assets.
+Unless `?force=true` is supplied, returns `409 RESOURCE_IN_CIRCULATION` if the twin is in `IN_TRANSIT`, `IN_RETAIL`, or `SOLD`.
+`200 { data:{ "deleted":true, "twin_id":"uuid", "serial_number":"VT-WCH-2026-000123" } }` · Errors: `404 NOT_FOUND`, `409 RESOURCE_IN_CIRCULATION`
 
 #### `POST /api/manufacturer/twins/:twinId/events`
 Request
@@ -667,4 +685,4 @@ Invite codes (backend `.env`): `MANUFACTURER_INVITE_CODE=MAKER-2026`, `RETAILER_
 2. Both approve → bump `Contract version` below.
 3. Backend updates API; frontend updates `src/types/api.ts` + mocks.
 
-**Contract version:** `1.0.0`
+**Contract version:** `1.2.0`

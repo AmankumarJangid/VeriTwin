@@ -36,7 +36,8 @@ export async function scanLogo(
     const mockTwinCode = req.header('x-mock-twin-code') || (req.query.mock_twin_code as string);
 
     // Call Python image service decode
-    const decodeResult = await imageServiceClient.decode(req.file.buffer, mockTwinCode);
+    const reqId = (req as Request & { id?: string }).id;
+    const decodeResult = await imageServiceClient.decode(req.file.buffer, mockTwinCode, reqId);
 
     const confidence = decodeResult.confidence ?? 0;
     const threshold = env.WM_CONFIDENCE_THRESHOLD;

@@ -1,34 +1,36 @@
-import { apiClient } from './client';
-import { ApiResponse, AuthResponseData, User, AuthTokens } from '../types/api';
+import { api } from './client';
+import {
+  AuthResponseData,
+  AuthTokens,
+  LoginRequest,
+  RegisterRequest,
+  User,
+} from '@/types/api';
 
-export async function loginApi(email: string, password: string): Promise<AuthResponseData> {
-  const res = (await apiClient.post('/auth/login', { email, password })) as ApiResponse<AuthResponseData>;
-  return res.data;
-}
+export const authApi = {
+  login: async (payload: LoginRequest): Promise<AuthResponseData> => {
+    return api.post<AuthResponseData>('/auth/login', payload);
+  },
 
-export async function registerApi(data: {
-  full_name: string;
-  email: string;
-  password: string;
-  role?: string;
-  organization_name?: string;
-  invite_code?: string;
-}): Promise<AuthResponseData> {
-  const res = (await apiClient.post('/auth/register', data)) as ApiResponse<AuthResponseData>;
-  return res.data;
-}
+  register: async (payload: RegisterRequest): Promise<AuthResponseData> => {
+    return api.post<AuthResponseData>('/auth/register', payload);
+  },
 
-export async function refreshApi(refreshToken: string): Promise<{ tokens: AuthTokens }> {
-  const res = (await apiClient.post('/auth/refresh', { refresh_token: refreshToken })) as ApiResponse<{ tokens: AuthTokens }>;
-  return res.data;
-}
+  refresh: async (refreshToken?: string): Promise<{ tokens: AuthTokens }> => {
+    return api.post<{ tokens: AuthTokens }>(
+      '/auth/refresh',
+      refreshToken ? { refresh_token: refreshToken } : {}
+    );
+  },
 
-export async function logoutApi(refreshToken: string): Promise<{ logged_out: boolean }> {
-  const res = (await apiClient.post('/auth/logout', { refresh_token: refreshToken })) as ApiResponse<{ logged_out: boolean }>;
-  return res.data;
-}
+  logout: async (refreshToken?: string): Promise<{ logged_out: boolean }> => {
+    return api.post<{ logged_out: boolean }>(
+      '/auth/logout',
+      refreshToken ? { refresh_token: refreshToken } : {}
+    );
+  },
 
-export async function getMeApi(): Promise<{ user: User }> {
-  const res = (await apiClient.get('/auth/me')) as ApiResponse<{ user: User }>;
-  return res.data;
-}
+  me: async (): Promise<{ user: User }> => {
+    return api.get<{ user: User }>('/auth/me');
+  },
+};

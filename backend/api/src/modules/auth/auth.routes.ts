@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { validate } from '../../middleware/validate';
-import { requireAuth } from '../../middleware/auth';
+import { requireAuth, optionalAuth } from '../../middleware/auth';
 import { authLimiter } from '../../middleware/rateLimit';
 import * as authController from './auth.controller';
 
@@ -22,17 +22,17 @@ const loginSchema = z.object({
 });
 
 const refreshSchema = z.object({
-  refresh_token: z.string().min(1),
+  refresh_token: z.string().optional(),
 });
 
 const logoutSchema = z.object({
-  refresh_token: z.string().min(1),
+  refresh_token: z.string().optional(),
 });
 
 router.post('/register', authLimiter, validate(registerSchema), authController.register);
 router.post('/login', authLimiter, validate(loginSchema), authController.login);
 router.post('/refresh', authLimiter, validate(refreshSchema), authController.refresh);
-router.post('/logout', requireAuth, validate(logoutSchema), authController.logout);
+router.post('/logout', optionalAuth, validate(logoutSchema), authController.logout);
 router.get('/me', requireAuth, authController.me);
 
 export default router;

@@ -38,3 +38,23 @@ if (!parsed.success) {
 }
 
 export const env = parsed.data;
+
+const INSECURE_DEFAULTS: Array<[string, string]> = [
+  ['JWT_ACCESS_SECRET', 'change-me-access-secret-32plus-chars'],
+  ['QR_HMAC_SECRET', 'change-me-qr-hmac-secret-32plus-chars'],
+  ['IMAGE_SERVICE_KEY', 'internal-shared-secret'],
+];
+
+const exposedDefaults = INSECURE_DEFAULTS.filter(
+  ([key, placeholder]) => env[key as keyof typeof env] === placeholder,
+).map(([key]) => key);
+
+if (exposedDefaults.length > 0) {
+  const msg = `Insecure dev secret(s) detected: ${exposedDefaults.join(', ')}`;
+  if (env.NODE_ENV === 'production') {
+    console.error(`❌ [SECURITY] ${msg}. Refusing production startup.`);
+    process.exit(1);
+  } else if (env.NODE_ENV !== 'test') {
+    console.warn(`⚠️ [SECURITY] ${msg}. Replace before production deployment.`);
+  }
+}

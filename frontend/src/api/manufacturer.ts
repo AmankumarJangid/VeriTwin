@@ -1,154 +1,208 @@
-import { apiClient } from './client';
+import { api, apiClient } from './client';
 import {
   ApiResponse,
   Product,
-  Batch,
-  CreatedTwin,
-  TwinListItem,
-  TwinView,
+  ProductCategory,
+  CreateProductDto,
+  UpdateProductDto,
+  ProductDetailData,
+  BatchWithCount,
+  CreateBatchDto,
   RetailerListItem,
-  AnalyticsOverview,
-  TimelineEvent,
+  CreateTwinsResponseData,
+  ManufacturerTwinListItem,
+  TwinDetailData,
+  AppendEventDto,
+  AppendEventResponseData,
+  IntegrityCheckResult,
+  BulkEventDto,
+  BulkEventResponseData,
   TwinStatus,
-} from '../types/api';
+  AnalyticsOverviewData,
+  AuditEventItem,
+  LifecycleEventType,
+  DeleteProductResponseData,
+  DeleteBatchResponseData,
+  DeleteTwinResponseData,
+} from '@/types/api';
 
-export async function getAnalyticsOverviewApi(days: number = 30): Promise<AnalyticsOverview> {
-  const res = (await apiClient.get(`/manufacturer/analytics/overview?days=${days}`)) as ApiResponse<AnalyticsOverview>;
-  return res.data;
-}
+export const manufacturerApi = {
+  // Products
+  async getProducts(params?: {
+    page?: number;
+    limit?: number;
+    q?: string;
+    category?: ProductCategory;
+  }): Promise<{ products: Product[]; meta?: ApiResponse<unknown>['meta'] }> {
+    const query = new URLSearchParams();
+    if (params?.page) query.append('page', params.page.toString());
+    if (params?.limit) query.append('limit', params.limit.toString());
+    if (params?.q) query.append('q', params.q);
+    if (params?.category) query.append('category', params.category);
 
-export async function getProductsApi(params?: {
-  page?: number;
-  limit?: number;
-  q?: string;
-  category?: string;
-}): Promise<{ products: Product[]; meta?: any }> {
-  const res = (await apiClient.get('/manufacturer/products', { params })) as ApiResponse<{ products: Product[] }>;
-  return { products: res.data.products, meta: res.meta };
-}
+    const queryString = query.toString() ? `?${query.toString()}` : '';
+    const res = await api.get<{ products: Product[] }>(`/manufacturer/products${queryString}`);
+    return {
+      products: res.products || [],
+    };
+  },
 
-export async function getProductApi(id: string): Promise<{ product: Product; stats: any }> {
-  const res = (await apiClient.get(`/manufacturer/products/${id}`)) as ApiResponse<{ product: Product; stats: any }>;
-  return res.data;
-}
+  async getProduct(productId: string): Promise<ProductDetailData> {
+    const res = await api.get<ProductDetailData>(`/manufacturer/products/${productId}`);
+    return res;
+  },
 
-export async function createProductApi(data: Partial<Product>): Promise<{ product: Product }> {
-  const res = (await apiClient.post('/manufacturer/products', data)) as ApiResponse<{ product: Product }>;
-  return res.data;
-}
+  async createProduct(dto: CreateProductDto): Promise<Product> {
+    const res = await api.post<{ product: Product }>('/manufacturer/products', dto);
+    return res.product;
+  },
 
-export async function updateProductApi(id: string, data: Partial<Product>): Promise<{ product: Product }> {
-  const res = (await apiClient.patch(`/manufacturer/products/${id}`, data)) as ApiResponse<{ product: Product }>;
-  return res.data;
-}
+  async updateProduct(productId: string, dto: UpdateProductDto): Promise<Product> {
+    const res = await api.patch<{ product: Product }>(`/manufacturer/products/${productId}`, dto);
+    return res.product;
+  },
 
-export async function getBatchesApi(params?: {
-  page?: number;
-  limit?: number;
-  product_id?: string;
-}): Promise<{ batches: Batch[]; meta?: any }> {
-  const res = (await apiClient.get('/manufacturer/batches', { params })) as ApiResponse<{ batches: Batch[] }>;
-  return { batches: res.data.batches, meta: res.meta };
-}
+  // Batches
+  async getBatches(params?: {
+    page?: number;
+    limit?: number;
+    product_id?: string;
+  }): Promise<{ batches: BatchWithCount[]; meta?: ApiResponse<unknown>['meta'] }> {
+    const query = new URLSearchParams();
+    if (params?.page) query.append('page', params.page.toString());
+    if (params?.limit) query.append('limit', params.limit.toString());
+    if (params?.product_id) query.append('product_id', params.product_id);
 
-export async function createBatchApi(data: {
-  product_id: string;
-  batch_no: string;
-  planned_quantity: number;
-  manufactured_on: string;
-  factory_location: string;
-  notes?: string;
-}): Promise<{ batch: Batch }> {
-  const res = (await apiClient.post('/manufacturer/batches', data)) as ApiResponse<{ batch: Batch }>;
-  return res.data;
-}
+    const queryString = query.toString() ? `?${query.toString()}` : '';
+    const res = await api.get<{ batches: BatchWithCount[] }>(`/manufacturer/batches${queryString}`);
+    return {
+      batches: res.batches || [],
+    };
+  },
 
-export async function createTwinsApi(formData: FormData): Promise<{ count: number; twins: CreatedTwin[] }> {
-  const res = (await apiClient.post('/manufacturer/twins', formData)) as ApiResponse<{ count: number; twins: CreatedTwin[] }>;
-  return res.data;
-}
+  async createBatch(dto: CreateBatchDto): Promise<BatchWithCount> {
+    const res = await api.post<{ batch: BatchWithCount }>('/manufacturer/batches', dto);
+    return res.batch;
+  },
 
-export async function getTwinsApi(params?: {
-  page?: number;
-  limit?: number;
-  status?: string;
-  product_id?: string;
-  batch_id?: string;
-  q?: string;
-}): Promise<{ twins: TwinListItem[]; meta?: any }> {
-  const res = (await apiClient.get('/manufacturer/twins', { params })) as ApiResponse<{ twins: TwinListItem[] }>;
-  return { twins: res.data.twins, meta: res.meta };
-}
+  // Retailers (for dispatch dropdown in F3/F4)
+  async getRetailers(): Promise<RetailerListItem[]> {
+    const res = await api.get<{ retailers: RetailerListItem[] }>('/manufacturer/retailers');
+    return res.retailers || [];
+  },
 
-export async function getTwinApi(id: string): Promise<{
-  twin: TwinView;
-  assets?: {
-    watermarked_logo_url: string;
-    fallback_qr_url: string;
-    fallback_qr_payload: string;
-  };
-}> {
-  const res = (await apiClient.get(`/manufacturer/twins/${id}`)) as ApiResponse<{
-    twin: TwinView;
-    assets?: any;
-  }>;
-  return res.data;
-}
+  // Digital Twins (Milestone F3)
+  async createTwins(formData: FormData): Promise<CreateTwinsResponseData> {
+    const res = await apiClient.post<ApiResponse<CreateTwinsResponseData>>(
+      '/manufacturer/twins',
+      formData,
+      {
+        headers: {
+          'Content-Type': 'multipart/form-data',
+        },
+      }
+    );
+    return res.data.data;
+  },
 
-export async function appendTwinEventApi(
-  twinId: string,
-  data: {
-    event_type: 'QA_PASSED' | 'DISPATCHED_TO_RETAIL';
-    notes?: string;
-    metadata?: { retailer_id?: string };
-  }
-): Promise<{ event: TimelineEvent; twin_status: TwinStatus }> {
-  const res = (await apiClient.post(`/manufacturer/twins/${twinId}/events`, data)) as ApiResponse<{
-    event: TimelineEvent;
-    twin_status: TwinStatus;
-  }>;
-  return res.data;
-}
+  async getTwins(params?: {
+    page?: number;
+    limit?: number;
+    status?: TwinStatus;
+    product_id?: string;
+    batch_id?: string;
+    q?: string;
+  }): Promise<{ twins: ManufacturerTwinListItem[]; meta?: ApiResponse<unknown>['meta'] }> {
+    const query = new URLSearchParams();
+    if (params?.page) query.append('page', params.page.toString());
+    if (params?.limit) query.append('limit', params.limit.toString());
+    if (params?.status) query.append('status', params.status);
+    if (params?.product_id) query.append('product_id', params.product_id);
+    if (params?.batch_id) query.append('batch_id', params.batch_id);
+    if (params?.q) query.append('q', params.q);
 
-export async function appendBatchEventApi(
-  batchId: string,
-  data: {
-    event_type: 'QA_PASSED' | 'DISPATCHED_TO_RETAIL';
-    notes?: string;
-    retailer_id?: string;
-  }
-): Promise<{ updated: number; skipped: Array<{ twin_id: string; reason: string; current_status: string }> }> {
-  const res = (await apiClient.post(`/manufacturer/batches/${batchId}/events`, data)) as ApiResponse<{
-    updated: number;
-    skipped: any[];
-  }>;
-  return res.data;
-}
+    const queryString = query.toString() ? `?${query.toString()}` : '';
+    const res = await apiClient.get<ApiResponse<{ twins: ManufacturerTwinListItem[] }>>(
+      `/manufacturer/twins${queryString}`
+    );
+    return {
+      twins: res.data.data?.twins || [],
+      meta: res.data.meta,
+    };
+  },
 
-export async function getRetailersApi(): Promise<{ retailers: RetailerListItem[] }> {
-  const res = (await apiClient.get('/manufacturer/retailers')) as ApiResponse<{ retailers: RetailerListItem[] }>;
-  return res.data;
-}
+  async getTwin(twinId: string): Promise<TwinDetailData> {
+    const res = await api.get<TwinDetailData>(`/manufacturer/twins/${twinId}`);
+    return res;
+  },
 
-export async function getAuditApi(params?: {
-  page?: number;
-  limit?: number;
-  twin_id?: string;
-  event_type?: string;
-}): Promise<{ events: TimelineEvent[]; meta?: any }> {
-  const res = (await apiClient.get('/manufacturer/audit', { params })) as ApiResponse<{ events: TimelineEvent[] }>;
-  return { events: res.data.events, meta: res.meta };
-}
+  async appendTwinEvent(twinId: string, dto: AppendEventDto): Promise<AppendEventResponseData> {
+    const res = await api.post<AppendEventResponseData>(`/manufacturer/twins/${twinId}/events`, dto);
+    return res;
+  },
 
-export async function getTwinIntegrityApi(twinId: string): Promise<{
-  valid: boolean;
-  events_checked: number;
-  broken_at_event_id: string | null;
-}> {
-  const res = (await apiClient.get(`/manufacturer/twins/${twinId}/integrity`)) as ApiResponse<{
-    valid: boolean;
-    events_checked: number;
-    broken_at_event_id: string | null;
-  }>;
-  return res.data;
-}
+  async checkTwinIntegrity(twinId: string): Promise<IntegrityCheckResult> {
+    const res = await api.get<IntegrityCheckResult>(`/manufacturer/twins/${twinId}/integrity`);
+    return res;
+  },
+
+  async bulkBatchEvents(batchId: string, dto: BulkEventDto): Promise<BulkEventResponseData> {
+    const res = await api.post<BulkEventResponseData>(`/manufacturer/batches/${batchId}/events`, dto);
+    return res;
+  },
+
+  async getAnalyticsOverview(days: 7 | 30 | 90 = 30): Promise<AnalyticsOverviewData> {
+    const res = await api.get<AnalyticsOverviewData>(`/manufacturer/analytics/overview?days=${days}`);
+    return res;
+  },
+
+  async getAuditFeed(params?: {
+    page?: number;
+    limit?: number;
+    twin_id?: string;
+    event_type?: LifecycleEventType;
+  }): Promise<{ events: AuditEventItem[]; meta?: ApiResponse<unknown>['meta'] }> {
+    const query = new URLSearchParams();
+    if (params?.page) query.append('page', params.page.toString());
+    if (params?.limit) query.append('limit', params.limit.toString());
+    if (params?.twin_id) query.append('twin_id', params.twin_id);
+    if (params?.event_type) query.append('event_type', params.event_type);
+
+    const queryString = query.toString() ? `?${query.toString()}` : '';
+    const res = await apiClient.get<ApiResponse<{ events: AuditEventItem[] }>>(
+      `/manufacturer/audit${queryString}`
+    );
+    return {
+      events: res.data.data?.events || [],
+      meta: res.data.meta,
+    };
+  },
+
+  async deleteProduct(
+    productId: string,
+    options?: { force?: boolean }
+  ): Promise<DeleteProductResponseData> {
+    const q = options?.force ? '?force=true' : '';
+    const res = await api.delete<DeleteProductResponseData>(`/manufacturer/products/${productId}${q}`);
+    return res;
+  },
+
+  async deleteBatch(
+    batchId: string,
+    options?: { force?: boolean }
+  ): Promise<DeleteBatchResponseData> {
+    const q = options?.force ? '?force=true' : '';
+    const res = await api.delete<DeleteBatchResponseData>(`/manufacturer/batches/${batchId}${q}`);
+    return res;
+  },
+
+  async deleteTwin(
+    twinId: string,
+    options?: { force?: boolean }
+  ): Promise<DeleteTwinResponseData> {
+    const q = options?.force ? '?force=true' : '';
+    const res = await api.delete<DeleteTwinResponseData>(`/manufacturer/twins/${twinId}${q}`);
+    return res;
+  },
+};
+

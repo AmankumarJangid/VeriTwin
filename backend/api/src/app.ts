@@ -1,6 +1,7 @@
 import express from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
+import cookieParser from 'cookie-parser';
 import { requestId } from './middleware/requestId';
 import { globalLimiter } from './middleware/rateLimit';
 import { errorHandler } from './middleware/errorHandler';
@@ -18,7 +19,14 @@ const app = express();
 
 // Security & parsing
 app.use(helmet());
-app.use(cors());
+app.use(
+  cors({
+    origin: true, // Echo origin to allow cross-origin cookies with credentials
+    credentials: true,
+    exposedHeaders: ['X-Request-Id'],
+  })
+);
+app.use(cookieParser());
 app.use(express.json());
 
 // Request tracing
