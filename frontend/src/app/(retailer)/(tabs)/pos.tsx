@@ -81,11 +81,19 @@ export default function RetailerPosScreen() {
   const [lookupError, setLookupError] = useState<string | null>(null);
 
   // Sale Form State
-  const [invoiceNo, setInvoiceNo] = useState<string>(() => `INV-${Date.now().toString().slice(-6)}`);
+  const [invoiceNo, setInvoiceNo] = useState<string>('');
   const [manualSalePrice, setManualSalePrice] = useState<string | null>(null);
   const salePrice = manualSalePrice ?? (selectedTwin ? selectedTwin.mrp.toString() : '24999');
   const [notes, setNotes] = useState<string>('In-store purchase with 2-year warranty card issued');
   const [submittingSale, setSubmittingSale] = useState<boolean>(false);
+
+  // Generate dynamic invoice number on client mount to avoid SSR hydration mismatch
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setInvoiceNo((prev) => prev || `INV-${Date.now().toString().slice(-6)}`);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
 
   // Success Modal State
   const [saleSuccessData, setSaleSuccessData] = useState<{

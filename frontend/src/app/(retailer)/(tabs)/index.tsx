@@ -200,8 +200,8 @@ export default function RetailerInventoryScreen() {
     const isIncoming = item.status === 'IN_TRANSIT';
 
     return (
-      <Pressable onPress={() => handleNavigateToDetail(item)}>
-        <Card style={styles.twinCard} padding="md">
+      <Card style={styles.twinCard} padding="md">
+        <Pressable onPress={() => handleNavigateToDetail(item)}>
           <View style={styles.cardHeaderRow}>
             <View style={styles.serialBadgeRow}>
               <Text style={[Typography.eyebrow, styles.serialCode]}>{item.serial_number}</Text>
@@ -228,52 +228,52 @@ export default function RetailerInventoryScreen() {
                 : `Received: ${formatDate(item.received_at)}`}
             </Text>
           </View>
+        </Pressable>
 
-          <View style={styles.cardActionDivider} />
+        <View style={styles.cardActionDivider} />
 
-          {/* Action Buttons */}
-          <View style={styles.cardActionsRow}>
+        {/* Action Buttons */}
+        <View style={styles.cardActionsRow}>
+          <Button
+            title="View Ledger"
+            variant="secondary"
+            size="sm"
+            onPress={() => handleNavigateToDetail(item)}
+            icon={<Ionicons name="document-text-outline" size={14} color={Colors.ink} />}
+            style={styles.detailBtn}
+          />
+
+          {isIncoming ? (
             <Button
-              title="View Ledger"
-              variant="secondary"
+              title="Mark Received"
+              variant="primary"
               size="sm"
-              onPress={() => handleNavigateToDetail(item)}
-              icon={<Ionicons name="document-text-outline" size={14} color={Colors.ink} />}
-              style={styles.detailBtn}
+              onPress={() => handleOpenReceiveModal(item)}
+              icon={<Ionicons name="checkmark-done" size={16} color="#ffffff" />}
+              style={styles.receiveBtn}
             />
-
-            {isIncoming ? (
+          ) : (
+            <View style={styles.inStoreActionGroup}>
               <Button
-                title="Mark Received"
+                title="Inspect"
+                variant="secondary"
+                size="sm"
+                onPress={() => handleOpenInspectModal(item)}
+                icon={<Ionicons name="search-outline" size={14} color={Colors.finOrange} />}
+                style={styles.inspectBtn}
+              />
+              <Button
+                title="Sell (POS)"
                 variant="primary"
                 size="sm"
-                onPress={() => handleOpenReceiveModal(item)}
-                icon={<Ionicons name="checkmark-done" size={16} color="#ffffff" />}
-                style={styles.receiveBtn}
+                onPress={() => handleNavigateToPos(item)}
+                icon={<Ionicons name="cart-outline" size={16} color="#ffffff" />}
+                style={styles.sellBtn}
               />
-            ) : (
-              <View style={styles.inStoreActionGroup}>
-                <Button
-                  title="Inspect"
-                  variant="secondary"
-                  size="sm"
-                  onPress={() => handleOpenInspectModal(item)}
-                  icon={<Ionicons name="search-outline" size={14} color={Colors.finOrange} />}
-                  style={styles.inspectBtn}
-                />
-                <Button
-                  title="Sell (POS)"
-                  variant="primary"
-                  size="sm"
-                  onPress={() => handleNavigateToPos(item)}
-                  icon={<Ionicons name="cart-outline" size={16} color="#ffffff" />}
-                  style={styles.sellBtn}
-                />
-              </View>
-            )}
-          </View>
-        </Card>
-      </Pressable>
+            </View>
+          )}
+        </View>
+      </Card>
     );
   };
 

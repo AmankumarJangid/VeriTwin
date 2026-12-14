@@ -44,6 +44,7 @@ export default function ManufacturerTwinDetailScreen() {
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [activeAssetTab, setActiveAssetTab] = useState<'watermark' | 'qr'>('watermark');
+  const [previewModalVisible, setPreviewModalVisible] = useState<boolean>(false);
 
   // Integrity Check State
   const [checkingIntegrity, setCheckingIntegrity] = useState<boolean>(false);
@@ -336,15 +337,23 @@ export default function ManufacturerTwinDetailScreen() {
           {/* Active Asset Preview */}
           <View style={styles.assetDisplayWrapper}>
             {activeAssetTab === 'watermark' ? (
-              <View style={styles.assetVisualBox}>
-                <AuthenticatedImage
-                  url={assets.watermarked_logo_url}
-                  style={styles.watermarkDisplayImage}
-                  alt="Watermarked Brand Mark"
-                />
-                <View style={styles.watermarkTag}>
+              <View style={styles.assetDisplayCol}>
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => setPreviewModalVisible(true)}
+                  style={styles.assetVisualBox}
+                >
+                  <AuthenticatedImage
+                    url={assets.watermarked_logo_url}
+                    style={styles.watermarkDisplayImage}
+                    alt="Watermarked Brand Mark"
+                  />
+                </TouchableOpacity>
+                <View style={styles.watermarkTagInline}>
                   <Ionicons name="lock-closed" size={11} color="#ffffff" />
-                  <Text style={styles.watermarkTagText}>Imperceptible Watermark Embedded</Text>
+                  <Text style={styles.watermarkTagText}>
+                    Imperceptible Watermark Embedded · Tap to expand
+                  </Text>
                 </View>
               </View>
             ) : (
@@ -674,6 +683,31 @@ export default function ManufacturerTwinDetailScreen() {
                 style={{ flex: 1 }}
               />
             </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* FULL-SIZE WATERMARKED LOGO PREVIEW MODAL */}
+      <Modal
+        visible={previewModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPreviewModalVisible(false)}
+      >
+        <View style={styles.fullPreviewOverlay}>
+          <TouchableOpacity
+            onPress={() => setPreviewModalVisible(false)}
+            style={styles.fullPreviewCloseBtn}
+          >
+            <Ionicons name="close" size={24} color="#ffffff" />
+          </TouchableOpacity>
+          <View style={styles.fullPreviewCard}>
+            <AuthenticatedImage
+              url={assets.watermarked_logo_url}
+              style={styles.fullPreviewImage}
+              containerStyle={styles.fullPreviewImageContainer}
+              alt="Full Size Watermarked Brand Mark"
+            />
           </View>
         </View>
       </Modal>
@@ -1064,5 +1098,56 @@ const styles = StyleSheet.create({
   dangerDesc: {
     color: Colors.inkMuted,
     marginBottom: Spacing.xs,
+  },
+  assetDisplayCol: {
+    width: '100%',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  watermarkTagInline: {
+    backgroundColor: Colors.ink,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radii.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  fullPreviewOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.9)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing.lg,
+  },
+  fullPreviewCloseBtn: {
+    position: 'absolute',
+    top: Platform.OS === 'web' ? 24 : 52,
+    right: 20,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 10,
+  },
+  fullPreviewCard: {
+    width: '100%',
+    maxWidth: 520,
+    aspectRatio: 1,
+    backgroundColor: '#ffffff',
+    borderRadius: Radii.lg,
+    overflow: 'hidden',
+    padding: Spacing.sm,
+  },
+  fullPreviewImageContainer: {
+    width: '100%',
+    height: '100%',
+    backgroundColor: '#ffffff',
+  },
+  fullPreviewImage: {
+    width: '100%',
+    height: '100%',
   },
 });

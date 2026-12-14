@@ -9,7 +9,7 @@ async function start() {
     await migrate();
     await seed();
 
-    app.listen(env.PORT, () => {
+    app.listen(env.PORT , () => {
       console.log(`🚀 VeriTwin API running on port ${env.PORT} [${env.NODE_ENV}]`);
     });
 

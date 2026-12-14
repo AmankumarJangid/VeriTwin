@@ -35,7 +35,7 @@ async def attach_request_id(request: Request, call_next):
     )
     return response
 
-INTERNAL_KEY = os.environ.get("IMAGE_SERVICE_KEY", "internal-shared-secret")
+INTERNAL_KEY = os.environ.get("IMAGE_SERVICE_KEY", "68579b6cde108a4495d806bec4dd1bcca6ff6dca12b432babd2d51660493b10e")
 
 def check_key(x_internal_key: str = Header(None)):
     if x_internal_key != INTERNAL_KEY:

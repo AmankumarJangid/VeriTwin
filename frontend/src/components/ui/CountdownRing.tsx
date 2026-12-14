@@ -27,7 +27,7 @@ export function CountdownRing({
   accentColor = Colors.roles.CONSUMER.primary,
   onExpire,
 }: CountdownRingProps) {
-  const [remaining, setRemaining] = useState<number>(() => computeRemainingSeconds(expiresAt));
+  const [remaining, setRemaining] = useState<number>(totalSeconds);
   const onExpireRef = useRef(onExpire);
   const expiredNotifiedRef = useRef<string | null>(null);
 
@@ -53,6 +53,7 @@ export function CountdownRing({
       }
     };
 
+    tick();
     timer = setInterval(tick, 1000);
 
     return () => {

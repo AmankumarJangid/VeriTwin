@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   Image as RNImage,
+  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -59,6 +60,7 @@ export default function CreateTwinsScreen() {
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [mintedTwins, setMintedTwins] = useState<CreatedTwin[] | null>(null);
+  const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
 
   // Load products and batches
   useEffect(() => {
@@ -256,15 +258,21 @@ export default function CreateTwinsScreen() {
                 <Text style={[Typography.eyebrow, styles.assetColumnTitle]}>
                   WATERMARKED BRAND MARK
                 </Text>
-                <View style={styles.imagePreviewWrapper}>
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => setPreviewImageUrl(twin.watermarked_logo_url)}
+                  style={styles.imagePreviewWrapper}
+                >
                   <AuthenticatedImage
                     url={twin.watermarked_logo_url}
                     style={styles.assetImage}
                     alt="Watermarked Logo"
                   />
-                  <View style={styles.watermarkTag}>
+                </TouchableOpacity>
+                <View style={styles.watermarkMetaRow}>
+                  <View style={styles.watermarkTagInline}>
                     <Ionicons name="lock-closed" size={10} color="#ffffff" />
-                    <Text style={styles.watermarkTagText}>Embedded</Text>
+                    <Text style={styles.watermarkTagText}>Embedded · Tap image to expand</Text>
                   </View>
                 </View>
                 <View style={styles.assetActionRow}>
@@ -374,6 +382,33 @@ export default function CreateTwinsScreen() {
             onPress={() => router.replace('/(manufacturer)/twins' as any)}
           />
         </View>
+
+        {/* Full-Size Watermarked Logo Modal (unobstructed for viewing / screenshots) */}
+        <Modal
+          visible={Boolean(previewImageUrl)}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setPreviewImageUrl(null)}
+        >
+          <View style={styles.fullPreviewOverlay}>
+            <TouchableOpacity
+              onPress={() => setPreviewImageUrl(null)}
+              style={styles.fullPreviewCloseBtn}
+            >
+              <Ionicons name="close" size={24} color="#ffffff" />
+            </TouchableOpacity>
+            {previewImageUrl && (
+              <View style={styles.fullPreviewCard}>
+                <AuthenticatedImage
+                  url={previewImageUrl}
+                  style={styles.fullPreviewImage}
+                  containerStyle={styles.fullPreviewImageContainer}
+                  alt="Full Size Watermarked Logo"
+                />
+              </View>
+            )}
+          </View>
+        </Modal>
       </ScrollView>
     );
   }
@@ -1275,6 +1310,19 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: '600',
   },
+  watermarkMetaRow: {
+    width: '100%',
+    alignItems: 'center',
+  },
+  watermarkTagInline: {
+    backgroundColor: Colors.ink,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radii.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
   assetActionRow: {
     flexDirection: 'row',
     gap: 6,
@@ -1282,5 +1330,42 @@ const styles = StyleSheet.create({
   },
   bottomBar: {
     marginTop: Spacing.lg,
+  },
+  fullPreviewOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.9)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing.lg,
+  },
+  fullPreviewCloseBtn: {
+    position: 'absolute',
+    top: Platform.OS === 'web' ? 24 : 52,
+    right: 20,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 10,
+  },
+  fullPreviewCard: {
+    width: '100%',
+    maxWidth: 520,
+    aspectRatio: 1,
+    backgroundColor: '#ffffff',
+    borderRadius: Radii.lg,
+    overflow: 'hidden',
+    padding: Spacing.sm,
+  },
+  fullPreviewImageContainer: {
+    width: '100%',
+    height: '100%',
+    backgroundColor: '#ffffff',
+  },
+  fullPreviewImage: {
+    width: '100%',
+    height: '100%',
   },
 });

@@ -186,8 +186,8 @@ export function ScannerView({
         return;
       }
 
-      // LOGO mode: preserve lossless PNG uploads (512..2048px) so DWT-DCT-SVD coefficients stay intact;
-      // only resize oversized images or normalize non-PNG/JPEG formats.
+      // LOGO mode: preserve original PNG/JPEG screenshots up to 2048px so watermark sync
+      // and spatial tiling stay intact; only downscale oversized >2048px captures.
       const isPng =
         asset.mimeType === 'image/png' ||
         asset.uri.startsWith('data:image/png') ||
@@ -196,20 +196,21 @@ export function ScannerView({
         asset.mimeType === 'image/jpeg' ||
         asset.uri.startsWith('data:image/jpeg') ||
         /\.jpe?g(\?|$)/i.test(asset.uri);
-      const withinBounds =
-        asset.width >= 512 &&
-        asset.height >= 512 &&
-        asset.width <= 2048 &&
-        asset.height <= 2048;
+      const maxDim = Math.max(asset.width || 0, asset.height || 0);
+      const withinMaxBounds = maxDim > 0 && maxDim <= 2048;
 
-      if ((isPng || isJpeg) && withinBounds) {
+      if ((isPng || isJpeg) && withinMaxBounds) {
         onLogoCaptured(asset.uri);
         return;
       }
 
       const actions =
-        asset.width > 2048 || asset.height > 2048
-          ? [{ resize: { width: 1024 } }]
+        maxDim > 2048
+          ? [
+              (asset.width || 0) >= (asset.height || 0)
+                ? { resize: { width: 1600 } }
+                : { resize: { height: 1600 } },
+            ]
           : [];
 
       const manipulated = await ImageManipulator.manipulateAsync(
